@@ -1,0 +1,211 @@
+import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import Shell from '@/components/Shell.js';
+import Logo from '@/components/Logo.js';
+import { Alert } from '@/components/ui.js';
+import { registerForEvent } from '@/app/actions/register.js';
+import RegFields, { AcceptBox } from '@/components/RegFields.js';
+import { loadFields, loadFormSettings } from '@/lib/formfields.js';
+import { eventFeatures } from '@/lib/features.js';
+import { db } from '@/lib/db.js';
+import { formatOf, whereText } from '@/lib/format.js';
+import { calendarLink, countdown, coverAbs, coverOf, dateText, formatBadge, kindLabel, mapsLink, paletteFor, parseAgenda, seatInfo } from '@/lib/publicpage.js';
+
+export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({ params }) {
+  const { slug } = await params;
+  const e = await db.one(`select title, description, cover_url from events where slug = $1 and status in ('open','closed')`, [slug]);
+  if (!e) return {};
+  const cover = coverAbs(e);
+  return {
+    title: `${e.title} · Eventora`,
+    description: String(e.description ?? '').slice(0, 160),
+    openGraph: { title: e.title, description: String(e.description ?? '').slice(0, 160), ...(cover ? { images: [cover] } : {}) },
+  };
+}
+
+// Small line icons for the key facts.
+const ICONS = {
+  when: <path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />,
+  where: <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
+  how: <path d="M3 6h18v11H3zM8 21h8M12 17v4" />,
+  seats: <path d="M16 20v-1.500a3.5 3.5 0 0 0-3.5-3.500h-5A3.5 3.5 0 0 0 4 18.500V20M10 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.500a3.5 3.5 0 0 0-2.5-3.350M15.5 5.150a3.5 3.5 0 0 1 0 6.7" />,
+};
+const Icon = ({ name }) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name]}</svg>
+);
+
+// The artwork behind the title when an event has no cover picture: soft glows, rings and a dotted grid.
+function CoverArt() {
+  return (
+    <svg className="ev-art" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <pattern id="evdots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.6" fill="#fff" fillOpacity=".22" /></pattern>
+      </defs>
+      <rect width="1200" height="520" fill="url(#evdots)" />
+      <circle cx="1010" cy="120" r="210" fill="var(--c3)" fillOpacity=".34" />
+      <circle cx="1010" cy="120" r="150" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="2" />
+      <circle cx="1010" cy="120" r="260" fill="none" stroke="#fff" strokeOpacity=".16" strokeWidth="2" />
+      <circle cx="120" cy="470" r="190" fill="#fff" fillOpacity=".10" />
+      <circle cx="610" cy="560" r="230" fill="var(--c3)" fillOpacity=".22" />
+      <path d="M0 420 C 240 340, 420 500, 700 420 S 1040 330, 1200 400 V520 H0Z" fill="#000" fillOpacity=".14" />
+    </svg>
+  );
+}
+
+const initials = (n) => String(n ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
+export default async function EventPage({ params, searchParams }) {
+  const { slug } = await params;
+  const sp = await searchParams;
+  const event = await db.one(`select * from events where slug = $1 and status in ('open','closed')`, [slug]);
+  if (!event) notFound();
+  const contacts = await db.rows('select * from event_contacts where event_id = $1 and group_id is null and not is_escalation order by position', [event.id]);
+  const taken = await db.one(`select count(*)::int as n from registrations where event_id = $1 and status not in ('cancelled','rejected')`, [event.id]);
+  const open = event.status === 'open';
+  const fields = open ? await loadFields(event.id, await eventFeatures(event.id)) : [];
+  const formSettings = open ? await loadFormSettings(event.id) : null;
+
+  const palette = paletteFor(event.slug);
+  const cover = coverOf(event);
+  const when = dateText(event);
+  const where = whereText(event);
+  const fmtKey = formatOf(event.format);
+  const venue = String(event.venue ?? '').trim();
+  const seats = seatInfo(event.capacity, taken?.n);
+  const soon = countdown(event);
+  const agenda = parseAgenda(event.agenda);
+  const calendar = calendarLink(event, fmtKey === 'online' ? 'Online' : venue);
+  const map = fmtKey === 'online' ? '' : mapsLink(venue);
+  const tagline = String(event.description ?? '').split(/\n/)[0].slice(0, 170);
+
+  return (
+    <Shell bare>
+      <section className="ev-hero" style={{ '--c1': palette.a, '--c2': palette.b, '--c3': palette.c }}>
+        {cover ? <img className="ev-cover" src={cover} alt="" /> : <CoverArt />}
+        <div className="ev-shade" />
+        <div className="ev-in ev-hero-in">
+          <div className="ev-tags">
+            <span className="ev-chip">{kindLabel(event)}</span>
+            <span className="ev-chip ghost">{formatBadge(event)}</span>
+            {soon && !soon.past ? <span className={`ev-chip ghost${soon.soon || soon.live ? ' hot' : ''}`}>{soon.text}</span> : null}
+          </div>
+          <h1>{event.title}</h1>
+          {tagline ? <p className="ev-lead">{tagline}</p> : null}
+          <div className="ev-cta">
+            {open ? <a className="btn ev-go" href="#register">Register now</a> : <span className="ev-chip ghost">Registration is closed</span>}
+            {calendar ? <a className="btn ev-ghost" href={calendar} target="_blank" rel="noopener noreferrer">Add to calendar</a> : null}
+          </div>
+        </div>
+      </section>
+
+      <div className="ev-in">
+        <div className="ev-facts">
+          <div className="ev-fact"><span className="ev-ico"><Icon name="when" /></span><div><small>When</small><b>{when.big}</b>{when.small ? <span>{when.small}</span> : null}</div></div>
+          <div className="ev-fact"><span className="ev-ico"><Icon name="where" /></span><div><small>Where</small><b>{where}</b>{map ? <a href={map} target="_blank" rel="noopener noreferrer">View on map</a> : null}</div></div>
+          <div className="ev-fact"><span className="ev-ico"><Icon name="how" /></span><div><small>Format</small><b>{formatBadge(event)}</b>{fmtKey !== 'offline' ? <span>Link sent after you register</span> : <span>{kindLabel(event)}</span>}</div></div>
+          <div className="ev-fact"><span className="ev-ico"><Icon name="seats" /></span><div><small>Places</small>
+            {seats ? <><b>{seats.left > 0 ? `${seats.left} left` : 'All taken'}</b><span>of {seats.cap} places</span></> : <><b>Open to all</b><span>No fixed limit</span></>}</div></div>
+        </div>
+
+        <Alert error={sp.error} />
+        {sp.registered && sp.pending ? (
+          <p className="alert ok ev-note">
+            Thank you. We have your registration and will email you once it is accepted. You can <Link href="/login">log in</Link> any time to see its status.
+          </p>
+        ) : sp.registered ? (
+          <p className="alert ok ev-note">
+            You are registered. We have emailed your login details. <Link href="/login">Log in</Link> with them to open your portal.
+          </p>
+        ) : null}
+
+        <div className="ev-grid">
+          <div className="ev-main">
+            <section className="ev-sec">
+              <h2>About this event</h2>
+              <div className="ev-about">{event.description || 'Details will be shared soon.'}</div>
+            </section>
+
+            {agenda.length > 0 ? (
+              <section className="ev-sec">
+                <h2>Agenda</h2>
+                <ol className="ev-time">
+                  {agenda.map((r, i) => r.heading ? (
+                    <li key={i} className="ev-day">{r.heading}</li>
+                  ) : (
+                    <li key={i} className="ev-slot">
+                      <span className="ev-at">{r.time}</span>
+                      <span className="ev-dot" aria-hidden="true" />
+                      <div><b>{r.title}</b>{r.who ? <span>{r.who}</span> : null}</div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
+
+            {fmtKey !== 'online' && venue ? (
+              <section className="ev-sec">
+                <h2>Venue</h2>
+                <div className="ev-venue">
+                  <div className="ev-pin"><Icon name="where" /></div>
+                  <div><b>{venue}</b><span className="muted small">{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register.' : 'Directions are one tap away on your phone.'}</span></div>
+                  <a className="btn secondary small" href={map} target="_blank" rel="noopener noreferrer">Open in Maps</a>
+                </div>
+              </section>
+            ) : null}
+
+            {contacts.length > 0 ? (
+              <section className="ev-sec">
+                <h2>Need help?</h2>
+                <div className="ev-people">
+                  {contacts.map((c) => (
+                    <div key={c.id} className="ev-person">
+                      <span className="ev-av">{initials(c.name)}</span>
+                      <div>
+                        <b>{c.name}</b>
+                        {c.role_title ? <span className="muted small">{c.role_title}</span> : null}
+                        {c.phone ? <a className="small" href={`tel:${String(c.phone).replace(/[^+\d]/g, '')}`}>{c.phone}</a> : null}
+                        {c.email ? <a className="small" href={`mailto:${c.email}`}>{c.email}</a> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+
+          <aside className="ev-side" id="register">
+            {open ? (
+              <form action={registerForEvent} className="ev-reg">
+                <h2>Reserve your place</h2>
+                {seats ? (
+                  <div className="ev-seats">
+                    <div className="ev-bar"><i style={{ width: `${seats.pct}%` }} /></div>
+                    <span className={seats.few ? 'few' : ''}>{seats.left > 0 ? (seats.few ? `Hurry, only ${seats.left} places left` : `${seats.left} of ${seats.cap} places left`) : 'All places are taken'}</span>
+                  </div>
+                ) : <p className="muted small" style={{ margin: '0 0 .4rem' }}>Free to join. It takes a minute.</p>}
+                {event.approval_required ? <p className="ev-review small">The organisers review each registration. You get an email once yours is accepted.</p> : null}
+                <input type="hidden" name="slug" value={event.slug} />
+                <RegFields fields={fields} />
+                <AcceptBox settings={formSettings} />
+                <button className="ev-submit">{formSettings.button_text}</button>
+                <p className="muted small ev-fine">{event.approval_required ? 'We email your login details once the organisers accept your registration.' : 'We email your login details to this address as soon as you register.'}</p>
+              </form>
+            ) : (
+              <div className="ev-reg ev-closed">
+                <h2>Registration is closed</h2>
+                <p className="muted">Registration for this event is closed. If you have already registered, you can <Link href="/login">log in</Link> to your portal.</p>
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+
+      <footer className="ev-foot">
+        <span>Hosted on</span> <Link href="/" className="brand"><Logo size={22} /></Link>
+      </footer>
+      {open ? <a className="ev-sticky" href="#register">Register now</a> : null}
+    </Shell>
+  );
+}

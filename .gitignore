@@ -1,0 +1,25 @@
+# dependencies and build output
+node_modules
+.next
+out
+.vercel
+
+# local database, uploads and settings (never commit secrets)
+data
+.env
+.env.local
+.env.*.local
+*.log
+
+# patch scripts leave backups next to the code
+.patch-backup-*
+
+# python test cache and editor files
+__pycache__
+*.pyc
+.DS_Store
+Thumbs.db
+
+# the confidential project overview PDF holds secrets: never commit it
+Eventora-Final-Project-Overview*.pdf
+*.secrets.*
