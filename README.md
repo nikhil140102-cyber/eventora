@@ -113,6 +113,7 @@ Settings are in `.env.example` (copy to `.env.local` on your own computer; on Ve
 | `APP_URL` | the public address, for example `https://eventora.vercel.app` |
 | `INITIAL_SUPER_ADMIN_EMAIL` | the email of the first Super Admin |
 | `SUPER_ADMIN_NEW_PASSWORD` | the first password for that account (10+ characters). The first login forces a new one, after which the variable can be deleted |
+| `SEED_DEMO`, `DEMO_PASSWORD` | only for a client demo: `SEED_DEMO=1` loads the demo events and the `@eventora.test` logins on the first request; `DEMO_PASSWORD` sets their password (otherwise the one in this README, which is public). Set both before the deploy that creates the data |
 | `SMTP_URL`, `MAIL_FROM` | optional until you want real emails (confirmations, invitations); until then each email is only saved in **Admin > Emails** |
 
    Make a random value with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.

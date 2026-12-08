@@ -105,7 +105,7 @@ export default async function Home({ searchParams }) {
               <p>See what is coming up, read the full details and register in a minute. Everything for the day is sent to you afterwards.</p>
               <div className="hx-cta">
                 {events.length > 0 ? <a className="hx-btn solid" href="#events">Browse events <Icon name="go" size={18} /></a> : null}
-                <Link className="hx-btn line" href="/login">Log in</Link>
+                <Link className="hx-btn go" href="/login">Log in <Icon name="go" size={18} /></Link>
               </div>
               {events.length > 0 ? (
                 <ul className="hx-stats">
