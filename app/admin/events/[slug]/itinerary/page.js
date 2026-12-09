@@ -8,11 +8,12 @@ import ImportBox from '@/components/ImportBox.js';
 import * as S from '@/app/actions/setup.js';
 import { db } from '@/lib/db.js';
 import { fmt, toInput } from '@/lib/format.js';
+import { ITINERARY_TYPES, VENDOR_PICKS, filterActive, filterQuery, forWho, itineraryItems, readFilter } from '@/lib/itinerary.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { eventFeatures } from '@/lib/features.js';
 
 export const dynamic = 'force-dynamic';
-const TYPES = ['pickup', 'transfer', 'flight', 'hotel', 'meal', 'session', 'other'];
+const TYPES = ITINERARY_TYPES;
 // Flights, hotels and meals belong to their own modules: while one is off, guests do not see items of that type.
 const TYPE_MODULE = { flight: ['flight', 'Flight'], hotel: ['hotel', 'Hotel'], meal: ['meals', 'Meals'] };
 
@@ -20,20 +21,18 @@ export default async function ItineraryTab({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const { event: e } = await loadAdminEvent(slug, 'itinerary.manage');
-  const q = String(sp.q || '').trim();
+  const f = readFilter(sp);
+  const q = f.q;
   const features = await eventFeatures(e.id);
   const hiddenType = (t) => (TYPE_MODULE[t] && !features.has(TYPE_MODULE[t][0]) ? TYPE_MODULE[t][1] : '');
-  const [items, groups, guests] = await Promise.all([
-    db.rows(
-      `select i.*, coalesce(pg.full_name, u.full_name) as guest, pg.side as guest_side, g.name as group_name from itinerary_items i
-         left join users u on u.id = i.user_id left join guests pg on pg.id = i.guest_id left join event_groups g on g.id = i.group_id
-        where i.event_id = $1 and ($2 = '' or strpos(lower(coalesce(pg.full_name, u.full_name, '')), lower($2)) > 0)
-        order by i.starts_at nulls last, i.created_at`,
-      [e.id, q]
-    ),
+  const [items, groups, guests, [{ n: total }]] = await Promise.all([
+    itineraryItems(e, f),
     db.rows('select id, name from event_groups where event_id = $1 order by position', [e.id]),
     eventPeople(e.id),
+    db.rows('select count(*)::int as n from itinerary_items where event_id = $1', [e.id]),
   ]);
+  const filtered = filterActive(f);
+  const base = `/admin/events/${e.slug}`;
   const fieldsFor = (i, pre) => (
     <Fields>
       <Field id={`${pre}-type`} label="Type"><select id={`${pre}-type`} name="type" defaultValue={i?.type || 'pickup'}>{TYPES.filter((t) => !hiddenType(t) || t === i?.type).map((t) => <option key={t}>{t}</option>)}</select></Field>
@@ -51,7 +50,6 @@ export default async function ItineraryTab({ params, searchParams }) {
       ) : null}
     </Fields>
   );
-  const forWho = (i) => (i.user_id || i.guest_id ? `${i.guest || 'One guest'}${i.guest_side === 'host' ? ' (host)' : ''}` : i.group_id ? `Group: ${i.group_name}` : 'Everyone');
   return (
     <EventFrame event={e} tab="itinerary" sp={sp}>
       <div className="card tight">
@@ -65,11 +63,35 @@ export default async function ItineraryTab({ params, searchParams }) {
             </EntryModal>
           </span>
         </div>
-        <form className="toolbar" method="get" style={{ marginTop: 0 }}>
-          <input className="search" name="q" defaultValue={q} placeholder="Search by guest or host name" aria-label="Search by guest or host name" />
-          <button className="secondary small">Search</button>
-          {q ? <Link className="btn secondary small" href={`/admin/events/${e.slug}/itinerary`}>Clear</Link> : null}
-          <span style={{ marginLeft: 'auto' }} className="muted small">{q ? `${items.length} ${items.length === 1 ? 'item' : 'items'} for "${q}"` : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}</span>
+        <form method="get" className="it-filter" style={{ padding: '12px 20px', borderBottom: '1px solid var(--line)', display: 'grid', gap: 12 }}>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <b className="small">Show</b>
+            {TYPES.map((t) => <label key={t} className="tog small"><input type="checkbox" name="type" value={t} defaultChecked={f.types.includes(t)} /><i /> {t}</label>)}
+          </div>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="small" htmlFor="it-from">From</label><input id="it-from" name="from" type="date" defaultValue={f.from} style={{ width: 'auto' }} />
+            <label className="small" htmlFor="it-to">to</label><input id="it-to" name="to" type="date" defaultValue={f.to} style={{ width: 'auto' }} />
+            <label className="small" htmlFor="it-for">For</label>
+            <select id="it-for" name="for" defaultValue={f.forWho} style={{ width: 'auto' }}>
+              <option value="">Anyone</option>
+              <option value="everyone">Everyone (items for the whole event)</option>
+              <option value="guests">One guest or host (individual items)</option>
+              {groups.map((g) => <option key={g.id} value={g.id}>Group: {g.name}</option>)}
+            </select>
+            <input className="search" name="q" defaultValue={q} placeholder="Guest or host name" aria-label="Search by guest or host name" style={{ maxWidth: 220 }} />
+            <button className="secondary small" style={{ marginTop: 0 }}>Apply</button>
+            {filtered ? <Link className="btn secondary small" style={{ marginTop: 0 }} href={`${base}/itinerary`}>Clear filters</Link> : null}
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="muted small">Quick pick for a vendor:</span>
+            {VENDOR_PICKS.map((v) => <Link key={v.key} className="chip-link" href={`${base}/itinerary?${filterQuery({ ...f, types: v.types })}`}>{v.label}</Link>)}
+            <span style={{ marginLeft: 'auto' }} className="row">
+              <span className="muted small">{filtered ? `${items.length} of ${total} ${total === 1 ? 'item' : 'items'}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}</span>
+              <a className="btn small" style={{ marginTop: 0 }} href={`${base}/itinerary-export?${filterQuery(f, { format: 'xlsx' })}`} download>Download Excel</a>
+              <a className="btn secondary small" style={{ marginTop: 0 }} href={`${base}/itinerary-export?${filterQuery(f, { format: 'csv' })}`} download>Download CSV</a>
+            </span>
+          </div>
+          <div className="muted xs">The file holds exactly the items listed below, with the filters above. Items with no start time are left out when you pick dates.</div>
         </form>
         <table className="tbl-pad entry-tbl">
           <thead><tr><th>Type</th><th>Title</th><th>When</th><th>Where</th><th>Notes</th><th>For</th><th className="sticky-act">Actions</th></tr></thead>
@@ -95,7 +117,7 @@ export default async function ItineraryTab({ params, searchParams }) {
             })}
           </tbody>
         </table>
-        {items.length === 0 ? <div className="empty">{q ? `No schedule items for a guest or host named "${q}".` : 'No schedule items yet. Press Add an item to create one.'}</div> : null}
+        {items.length === 0 ? <div className="empty">{f.q && !f.types.length && !f.from && !f.to && !f.forWho ? `No schedule items for a guest or host named "${f.q}".` : filtered ? 'No schedule items match these filters. Change them or press Clear filters.' : 'No schedule items yet. Press Add an item to create one.'}</div> : null}
       </div>
       <ImportBox event={e} kind="itinerary" />
     </EventFrame>

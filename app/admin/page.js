@@ -16,6 +16,7 @@ const ACTION_TEXT = {
   'registration.removed': 'removed a registration',
   'registration.checked_in': 'checked someone in',
   'registration.exported': 'exported registrations',
+  'itinerary.exported': 'downloaded the itinerary',
   'event.created': 'created an event',
   'event.updated': 'edited an event',
   'event.deleted': 'deleted an event',
