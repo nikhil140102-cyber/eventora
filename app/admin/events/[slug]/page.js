@@ -2,6 +2,8 @@ import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import { Progress, Stat } from '@/components/ui.js';
 import { deleteEvent, duplicateEvent, updateEvent } from '@/app/actions/admin.js';
+import { moveEventToClient } from '@/app/actions/clients.js';
+import { isPlatformUser } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { can } from '@/lib/permissions.js';
 import { toInput, FORMATS } from '@/lib/format.js';
@@ -14,6 +16,9 @@ export default async function EventDetails({ params, searchParams }) {
   const sp = await searchParams;
   const { user, event: e } = await loadAdminEvent(slug);
   const mayDuplicate = await can(user.id, 'event.create');
+  const platform = await isPlatformUser(user.id);
+  const clients = platform ? await db.rows(`select id, name, status from clients order by is_default desc, name`) : [];
+  const owner = platform ? clients.find((c) => c.id === e.client_id) : null;
   const s = await db.one('select * from v_event_dashboard where event_id = $1', [e.id]);
   const awaiting = (await db.one(`select count(*)::int as n from registrations where event_id = $1 and status = 'pending'`, [e.id])).n;
   return (
@@ -52,6 +57,21 @@ export default async function EventDetails({ params, searchParams }) {
         <p className="muted small" style={{ margin: '4px 0 12px' }}>The picture at the top of the public page and the registration form are in the <Link href={`/admin/events/${e.slug}/public`}>Public page</Link> tab.</p>
         <button>Save event</button>
       </form>
+
+      {platform ? (
+      <form action={moveEventToClient} className="card">
+        <h2>Client</h2>
+        <p className="muted small">This event belongs to <b>{owner?.name || 'a client'}</b>. Only that client's admins and team (and you) can see it. Choose another client to move it, with its guests and registrations; the current client loses access at once.</p>
+        <input type="hidden" name="event_id" value={e.id} /><input type="hidden" name="back" value="event" />
+        <div className="form-grid">
+          <div><label htmlFor="mv_client">Move to</label>
+            <select id="mv_client" name="client_id" defaultValue={e.client_id}>
+              {clients.map((c) => <option key={c.id} value={c.id} disabled={c.status !== 'active'}>{c.name}{c.status !== 'active' ? ' (archived)' : ''}</option>)}
+            </select></div>
+        </div>
+        <button className="secondary" data-confirm="The current client's admins and team will no longer see this event. Its team members who do not belong to the new client lose their access to it." data-confirm-label="Move event" data-confirm-title="Move this event to another client?">Move event</button>
+      </form>
+      ) : null}
 
       <div className="grid two pair">
       {mayDuplicate ? (

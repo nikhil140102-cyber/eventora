@@ -177,7 +177,7 @@ T('roles screen lists the six roles', all(x in rp for x in ['Super Admin','Admin
 sa=C(); sa.login('superadmin@eventora.test')
 tl=form(sa,'/admin/platform',['test_password','event_id'])
 T('test logins form on the Platform page', tl is not None and 'Test logins' in sa.get('/admin/platform').text)
-ow=C(); ow.login('owner@eventora.test'); T('owner cannot open the Platform page', ow.get('/admin/platform').status_code in (302,307,403))
+ow=C(); ow.login('admin@eventora.test'); T('admin cannot open the Platform page', ow.get('/admin/platform').status_code in (302,307,403))
 evid=re.search(r'<option value="([0-9a-f-]{36})"[^>]*>Eventora Demo Summit 2027',sa.get('/admin/platform').text).group(1)
 r=send(sa,'/admin/platform',tl,{'event_id':evid,'test_password':'short'}); T('short password refused','error' in loc(r))
 r=send(sa,'/admin/platform',tl,{'event_id':'','test_password':'LongEnoughPw1'}); T('event is required','error' in loc(r))

@@ -8,7 +8,7 @@ import { eventById } from '@/lib/eventtools.js';
 import { money0, dateOrNull } from '@/lib/money.js';
 import { audit } from '@/lib/audit.js';
 
-// The vendor quotes library is shared across every client, so only a Super Admin (or Owner) may add, change or remove its entries.
+// The vendor quotes library is shared across every client, so only a Super Admin may add, change or remove its entries.
 // Every export is callable from the browser, so each one checks its own permission.
 
 // Return to the same sub-tab, filters and sort the person was on. Only these keys are carried, whatever the form sends.

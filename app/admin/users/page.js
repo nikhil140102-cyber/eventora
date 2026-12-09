@@ -16,7 +16,7 @@ export default async function UsersPage({ searchParams }) {
   const me = await guard('user.manage');
   const myRoles = await userRoles(me.id);
   const iAmSuper = myRoles.some((r) => r.key === 'super_admin');
-  const iAmOwner = iAmSuper || myRoles.some((r) => r.key === 'owner');
+  const iAmOwner = iAmSuper; // only a Super Admin hands out the Admin role
   const q = String(sp.q || '').trim();
   const view = ['team', 'attendees'].includes(sp.view) ? sp.view : 'all';
   const roles = await db.rows('select * from roles order by name');
@@ -34,8 +34,9 @@ export default async function UsersPage({ searchParams }) {
        from users u
       where ($1 = '' or u.full_name ilike $2 or u.email ilike $2 or u.company ilike $2)
         and ($3::uuid[] is null or ${manageableUsersSql(3, 'u')})
+        and ($4::boolean or not exists (select 1 from memberships pm join roles pr on pr.id = pm.role_id where pm.user_id = u.id and pr.key = 'super_admin'))
       order by u.created_at`,
-    [q, `%${q}%`, scope]
+    [q, `%${q}%`, scope, iAmSuper]
   );
   const shown = users.filter((u) => (view === 'team' ? u.team_roles.length > 0 : view === 'attendees' ? u.team_roles.length === 0 : true));
   const tab = (v, label) => <Link className={`tab${view === v ? ' act' : ''}`} href={`/admin/users?${new URLSearchParams({ ...(q ? { q } : {}), ...(v !== 'all' ? { view: v } : {}) })}`}>{label}</Link>;

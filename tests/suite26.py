@@ -171,7 +171,7 @@ T('another team member cannot upload to the second event', up(tmp,'z.jpg',jpeg('
 # ---------- patch 18: the admin team has a Photo wall tab and can upload for any event
 adm=ad.get('/admin').text
 T('the admin sees a Photo wall tab in the left panel', 'href="/photographer"' in adm and 'Photo wall' in adm)
-ow=C(); ow.login('owner@eventora.test'); T('so does the owner', 'href="/photographer"' in ow.get('/admin').text)
+ow=C(); ow.login('superadmin@eventora.test'); T('so does the Super Admin', 'href="/photographer"' in ow.get('/admin').text)
 T('the photographer still sees it', 'Photo wall' in ph.get('/photographer').text)
 for who in ('intern','attendee','reception'):
     x=C(); x.login(f'{who}@eventora.test'); T(f'{who} has no Photo wall tab', 'href="/photographer"' not in x.get('/'+('portal' if who=='attendee' else 'staff' if who=='intern' else 'reception')).text)

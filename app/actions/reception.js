@@ -6,7 +6,7 @@ import { guard, str, url } from '@/lib/guard.js';
 import { isUuid } from '@/lib/format.js';
 import { audit } from '@/lib/audit.js';
 
-// Editing the list at the registration desk. Needs the "reception.edit" permission, which Super Admin, Owner, Admin, Event manager and the
+// Editing the list at the registration desk. Needs the "reception.edit" permission, which Super Admin, Admin, Event manager and the
 // Registration desk role have. Interns can mark arrivals but cannot change the list.
 const ARRIVAL = ['expected', 'arrived', 'not_attended'];
 

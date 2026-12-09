@@ -16,7 +16,7 @@ export default async function ProfilePage({ searchParams }) {
   const u = await db.one('select id, email, full_name, phone, company, job_title, status, created_at, last_login_at from users where id = $1', [me.id]);
   const roles = await db.rows(
     `select r.key, r.name, e.title as event, e.slug from memberships m join roles r on r.id = m.role_id left join events e on e.id = m.event_id
-      where m.user_id = $1 order by array_position(array['super_admin','owner','admin','event_manager','reception','photographer','intern','vendor','client','attendee'], r.key), e.title`,
+      where m.user_id = $1 order by array_position(array['super_admin','admin','event_manager','reception','photographer','intern','vendor','client','attendee'], r.key), e.title`,
     [me.id]
   );
   const recent = await db.rows(

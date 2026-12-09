@@ -41,14 +41,14 @@ T('Bravo admin creates an event', '/admin/events/bravo-gala' in lb, lb)
 EA='/admin/events/acme-launch'; EB='/admin/events/bravo-gala'
 idA=re.search(r'name="event_id" value="([0-9a-f-]{36})"',a.get(EA).text).group(1)
 idB=re.search(r'name="event_id" value="([0-9a-f-]{36})"',b.get(EB).text).group(1)
-T('a new event goes to the creator\'s client (shown on the Clients page)', 'Acme Launch' in clean(sa.get('/admin/clients/'+ACME).text) and 'Bravo Gala' not in clean(sa.get('/admin/clients/'+ACME).text))
+T('a new event goes to the creator\'s client (shown on the Clients page)', 'Acme Launch' in clean(sa.get('/admin/clients/'+ACME).text).split('+ Add existing events')[0] and 'Bravo Gala' not in clean(sa.get('/admin/clients/'+ACME).text).split('+ Add existing events')[0])
 T('the client select is not asked of an admin with one client', 'name="client_id"' in a.get('/admin/events').text and 'Choose the client' not in a.get('/admin/events').text)
 
 # ---------------------------------------------------------------- 3. What each admin sees
 ea=clean(a.get('/admin/events').text); eb=clean(b.get('/admin/events').text); ed=clean(dflt.get('/admin/events').text); es=clean(sa.get('/admin/events').text)
 T('Acme admin sees only the Acme event', 'Acme Launch' in ea and 'Bravo Gala' not in ea and DEMO_TITLE not in ea, [t for t in ('Acme Launch','Bravo Gala',DEMO_TITLE) if t in ea])
 T('Bravo admin sees only the Bravo event', 'Bravo Gala' in eb and 'Acme Launch' not in eb and DEMO_TITLE not in eb)
-T('the Default admin sees the demo events but neither new client', DEMO_TITLE in ed and 'Acme Launch' not in ed and 'Bravo Gala' not in ed)
+T('the Default admin (the company\'s own team) sees the demo events and every client\'s events', DEMO_TITLE in ed and 'Acme Launch' in ed and 'Bravo Gala' in ed)
 T('Super Admin sees every client\'s events', all(t in es for t in ('Acme Launch','Bravo Gala',DEMO_TITLE)), [t for t in ('Acme Launch','Bravo Gala',DEMO_TITLE) if t not in es])
 T('the Super Admin\'s list names the client on each event', 'Acme Corp' in es and 'Bravo Ltd' in es)
 ova=clean(a.get('/admin').text)
@@ -62,7 +62,7 @@ for tab in ('','/guests','/registrations','/setup','/plan','/checklist','/email'
     r=sa.get(EB+tab)
     T(f'Super Admin opens Bravo\'s event{tab or " page"}', r.status_code in (200,302,303,307) and r.status_code!=404, r.status_code)
 T('Acme admin cannot open the demo event of the Default client', a.get('/admin/events/demo-summit-2027').status_code!=200)
-T('the Default admin cannot open Acme\'s event', dflt.get(EA).status_code!=200)
+T('the Default admin can open Acme\'s event', dflt.get(EA).status_code==200)
 
 # ---------------------------------------------------------------- 4. Trying to change another client's data by sending its id
 r=a.post(EA,['event_id','title','status'],{'event_id':idB,'title':'HACKED by Acme'}); T('Acme cannot edit the Bravo event by id', blocked(r), a.loc(r))
@@ -100,13 +100,13 @@ T('no such person was made', 'evil.desk' not in clean(sa.get('/admin/users').tex
 r=a.post('/admin/users',['full_name','email','role'],{'full_name':'Phil Photo','email':'acme.photo@eventora.test','role':'photographer','password':PW}); T('Acme admin adds a photographer (organisation role)', 'now has the' in a.loc(r), a.loc(r))
 ph=C(); ph.login('acme.photo@eventora.test',PW)
 T('the photographer opens the photo page', ph.get('/photographer').status_code in (200,),ph.get('/photographer').status_code)
-r=a.post('/admin/users',['full_name','email','role'],{'full_name':'Adam Admin','email':'adam.admin@eventora.test','role':'admin','password':PW}); T('an admin cannot create another admin', 'Only an owner' in a.loc(r) or 'Only' in a.loc(r), a.loc(r))
+r=a.post('/admin/users',['full_name','email','role'],{'full_name':'Adam Admin','email':'adam.admin@eventora.test','role':'admin','password':PW}); T('an admin cannot create another admin', 'Only a Super Admin' in a.loc(r), a.loc(r))
 r=a.post('/admin/users',['full_name','email','role'],{'full_name':'Sue Super','email':'sue.super@eventora.test','role':'super_admin','password':PW}); T('an admin cannot create a Super Admin', 'Only a Super Admin' in a.loc(r), a.loc(r))
 ua=clean(a.get('/admin/users').text); ub=clean(b.get('/admin/users').text); us=clean(sa.get('/admin/users').text)
 T('Acme sees its own people', 'acme.desk@eventora.test' in ua and 'acme.photo@eventora.test' in ua and 'acme.admin@eventora.test' in ua)
-T('Acme does not see the Bravo people, the Default team or the platform team', all(x not in ua for x in ('bravo.admin@eventora.test','>admin@eventora.test<','superadmin@eventora.test','owner@eventora.test','>photographer@eventora.test<')), [x for x in ('bravo.admin@eventora.test','superadmin@eventora.test','owner@eventora.test','photographer@eventora.test') if x in ua])
+T('Acme does not see the Bravo people, the Default team or the platform team', all(x not in ua for x in ('bravo.admin@eventora.test','>admin@eventora.test<','superadmin@eventora.test','>photographer@eventora.test<')), [x for x in ('bravo.admin@eventora.test','superadmin@eventora.test','photographer@eventora.test') if x in ua])
 T('Bravo does not see Acme\'s people', 'acme.' not in ub and 'bravo.admin@eventora.test' in ub)
-T('Super Admin sees everyone', all(x in us for x in ('acme.desk@eventora.test','bravo.admin@eventora.test','superadmin@eventora.test','owner@eventora.test')))
+T('Super Admin sees everyone', all(x in us for x in ('acme.desk@eventora.test','bravo.admin@eventora.test','superadmin@eventora.test')))
 T('the Super Admin\'s list names each person\'s client', 'Acme Corp' in us and 'Bravo Ltd' in us and 'Client</th>' in us)
 T('an admin\'s add-person form has no event of another client', 'Bravo Gala' not in a.get('/admin/users').text and DEMO_TITLE not in a.get('/admin/users').text)
 
@@ -114,10 +114,10 @@ T('an admin\'s add-person form has no event of another client', 'Bravo Gala' not
 def uid(c,email):
     m=re.search(r'href="/admin/users/([0-9a-f-]{36})"><b>[^<]*</b></a><div class="muted small">%s<'%re.escape(email),clean(c.get('/admin/users').text))
     return m.group(1) if m else None
-bid=uid(sa,'bravo.admin@eventora.test'); did=uid(sa,'acme.desk@eventora.test'); sid=uid(sa,'superadmin@eventora.test'); oid=uid(sa,'owner@eventora.test')
-T('found the ids', all((bid,did,sid,oid)), (bid,did,sid,oid))
+bid=uid(sa,'bravo.admin@eventora.test'); did=uid(sa,'acme.desk@eventora.test'); sid=uid(sa,'superadmin@eventora.test')
+T('found the ids', all((bid,did,sid)), (bid,did,sid))
 T('Acme cannot open a Bravo person', a.get('/admin/users/'+bid).status_code==404, a.get('/admin/users/'+bid).status_code)
-T('Acme cannot open the Super Admin or Owner', a.get('/admin/users/'+sid).status_code==404 and a.get('/admin/users/'+oid).status_code==404)
+T('Acme cannot open the Super Admin', a.get('/admin/users/'+sid).status_code==404)
 T('Acme opens its own desk person', a.get('/admin/users/'+did).status_code==200)
 T('Super Admin opens anyone', sa.get('/admin/users/'+bid).status_code==200)
 pf=[x for x in a.forms('/admin/users/'+did) if 'full_name' in x[1] and 'phone' in x[1]][0]
@@ -161,7 +161,7 @@ T('Acme\'s audit log shows its own work', 'Acme Launch' in au_a or 'acme.desk' i
 T('Acme\'s audit log shows nothing of Bravo', 'bravo' not in au_a.lower(), [m for m in re.findall(r'(?i)bravo[^<]{0,30}',au_a)][:3])
 T('Bravo\'s audit log shows nothing of Acme', 'Acme Launch' not in au_b and 'acme.desk' not in au_b and 'Dina Desk' not in au_b)
 T('the Super Admin\'s audit log has the Bravo entries', 'Bravo' in au_s)
-T('the Acme "Who" filter lists only Acme people', 'Ben Admin' not in au_a and 'Sam Superadmin' not in au_a and 'Olivia Owner' not in au_a)
+T('the Acme "Who" filter lists only Acme people', 'Ben Admin' not in au_a and 'Sam Superadmin' not in au_a)
 ova2=clean(a.get('/admin').text)
 T('Acme\'s recent activity names nobody from Bravo', 'Ben Admin' not in ova2)
 
@@ -182,6 +182,6 @@ T('that admin now sees both clients\' events', 'Acme Launch' in ea2 and 'Bravo G
 T('and must choose a client when creating an event', 'Choose the client this event is for' in a.get('/admin/events').text)
 r=a.post('/admin/events',['title','capacity'],{'title':'No Client Event','client_id':''}); T('creating without a client is refused', 'choose the client' in a.loc(r).lower() or 'No Client Event' not in clean(sa.get('/admin/events').text), a.loc(r))
 r=a.post('/admin/events',['title','capacity'],{'title':'Both Clients Event','client_id':BRAVO}); T('and can create one for Bravo', '/admin/events/both-clients-event' in a.loc(r), a.loc(r))
-T('that event belongs to Bravo', 'Both Clients Event' in clean(sa.get('/admin/clients/'+BRAVO).text) and 'Both Clients Event' not in clean(sa.get('/admin/clients/'+ACME).text))
+T('that event belongs to Bravo', 'Both Clients Event' in clean(sa.get('/admin/clients/'+BRAVO).text).split('+ Add existing events')[0] and 'Both Clients Event' not in clean(sa.get('/admin/clients/'+ACME).text).split('+ Add existing events')[0])
 
 print(f'\nPASSED {P} FAILED {F}')

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import Dash from '@/components/Dash.js';
 import { Alert, Badge, PageHead } from '@/components/ui.js';
 import * as A from '@/app/actions/admin.js';
+import { assignClientPerson, removeClientMember } from '@/app/actions/clients.js';
 import { guard } from '@/lib/guard.js';
 import { db } from '@/lib/db.js';
 import { VISIBLE_ROLES } from '@/lib/catalog.js';
@@ -25,7 +26,7 @@ export default async function UserDetail({ params, searchParams }) {
   const clients = await clientChoices(me.id);
   const myRoles = await userRoles(me.id);
   const iAmSuper = myRoles.some((r) => r.key === 'super_admin');
-  const iAmOwner = iAmSuper || myRoles.some((r) => r.key === 'owner');
+  const iAmOwner = iAmSuper; // only a Super Admin hands out the Admin role
   const [memberships, roles, events, regs, workClients] = await Promise.all([
     userRoles(id),
     db.rows('select * from roles order by name'),
@@ -35,13 +36,45 @@ export default async function UserDetail({ params, searchParams }) {
   ]);
 
   const targetSuper = memberships.some((m) => m.key === 'super_admin');
-  const locked = u.id !== me.id && ((!iAmSuper && targetSuper) || (!iAmOwner && memberships.some((m) => m.key === 'owner')));
+  const everyClient = iAmSuper ? await db.rows(`select c.id, c.name, c.status, exists (select 1 from client_members cm where cm.client_id = c.id and cm.user_id = $1) as has from clients c order by c.is_default desc, lower(c.name)`, [id]) : [];
+  const allClients = { mine: everyClient.filter((c) => c.has), free: everyClient.filter((c) => !c.has && c.status === 'active') };
+  const locked = u.id !== me.id && !iAmSuper && targetSuper;
   const roleChoices = roles.filter((r) => VISIBLE_ROLES.includes(r.key) && (iAmOwner || r.key !== 'admin') && (iAmSuper || r.key !== 'super_admin'));
   return (
     <Dash active="users">
       <PageHead crumb={<><Link href="/admin/users">Users</Link> / {u.full_name || u.email}</>} title={<>{u.full_name || u.email} <Badge>{u.status}</Badge></>} sub={`Last login: ${u.last_login_at ? fmt(u.last_login_at) : 'never'} · Source: ${u.source.replace('_', ' ')}${workClients.length ? ` · Client: ${workClients.map((c) => c.name).join(', ')}` : ''}`} />
       <Alert error={sp.error} notice={sp.notice} />
-      {locked ? <p className="alert info">{targetSuper && !iAmSuper ? 'This is a Super Admin account. Only a Super Admin can change it.' : 'This is an owner account. Only an owner can change it.'}</p> : null}
+      {locked ? <p className="alert info">This is a Super Admin account. Only a Super Admin can change it.</p> : null}
+
+      {iAmSuper && !targetSuper ? (
+        <div className="card flat">
+          <h2>Clients</h2>
+          {allClients.mine.length ? (
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              {allClients.mine.map((c) => (
+                <form key={c.id} action={removeClientMember} className="row" style={{ gap: 6 }}>
+                  <input type="hidden" name="client_id" value={c.id} /><input type="hidden" name="user_id" value={u.id} /><input type="hidden" name="back" value="user" />
+                  <Badge>{c.name}</Badge>
+                  <button className="small danger" style={{ marginTop: 0 }} data-confirm={`${u.full_name || u.email} will no longer see anything of ${c.name}, including any role on its events.`} data-confirm-label="Remove" data-confirm-title={`Remove from ${c.name}?`}>Remove</button>
+                </form>
+              ))}
+            </div>
+          ) : <p className="muted small">Not in any client yet. Guests are seen through the events they registered for.</p>}
+          {allClients.free.length ? (
+            <form action={assignClientPerson}>
+              <input type="hidden" name="user_id" value={u.id} /><input type="hidden" name="back" value="user" />
+              <div className="form-grid">
+                <div><label htmlFor="cl_add">Add to a client</label>
+                  <select id="cl_add" name="client_id" required defaultValue=""><option value="" disabled>Choose a client…</option>{allClients.free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <button name="as" value="team" style={{ marginTop: 0 }}>Add as a team member</button>
+                <button name="as" value="admin" className="secondary" style={{ marginTop: 0 }}>Make an Admin of it</button>
+              </div>
+            </form>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid wide-narrow">
         <form action={A.updateUser} className="card flat">

@@ -72,7 +72,7 @@ check('F42 nobody chosen rejected', 'nobody to send to' in a.loc(a.post(E + '/em
 f = a.find(E + '/email', ['event_id', 'subject'])
 rs = s.s.post(B + E + '/email', files={f[0]: (None, ''), 'event_id': (None, f[1]['event_id']), 'subject': (None, 'x'), 'body': (None, 'y'), 'group': (None, 'all'), 'mode': (None, 'send')}, allow_redirects=False)
 check('F43 staff cannot send bulk email', 'forbidden' in rs.headers.get('location', ''), rs.headers.get('location'))
-o = C(); o.login('owner@eventora.test'); rp = o.get('/admin/roles').text
+o = C(); o.login('superadmin@eventora.test'); rp = o.get('/admin/roles').text
 check('F44 email.send in roles matrix', 'p__admin__email.send' in rp)
 check('F45 audit log has the bulk send', 'Sent an email to' in o.get('/admin/audit').text.replace('<!-- -->', ''))
 print(f'\n{ok} passed, {fail} failed'); sys.exit(1 if fail else 0)

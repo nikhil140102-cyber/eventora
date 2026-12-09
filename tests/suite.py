@@ -123,7 +123,7 @@ check('B30 draft event with no registrations deleted', 'was deleted' in d.loc(r)
 check('B31 deleted event 404', d.get(E).status_code == 404)
 
 # ---------- C. users and roles (owner) ----------
-o = C(); check('C0 owner login', o.login('owner@eventora.test') == '/admin')
+o = C(); check('C0 owner login', o.login('superadmin@eventora.test') == '/admin')
 users = o.get('/admin/users').text
 check('C1 users search', 'Test Person' not in o.get('/admin/users?q=zzzz').text and 'Test Person' in o.get('/admin/users?q=Test+Person').text)
 uid = re.search(r'href="/admin/users/([0-9a-f-]{36})">\s*<b>Test Person', users)
@@ -131,7 +131,7 @@ uid = re.search(r'/admin/users/([0-9a-f-]{36})"[^>]*><b>Test Person', users).gro
 U = f'/admin/users/{uid}'
 r = o.post(U, ['full_name', 'email', 'job_title'], {'full_name': 'Test P. Person', 'company': 'NewCo', 'job_title': 'CTO'})
 check('C2 edit user profile', 'User saved' in o.loc(r) and 'NewCo' in o.get(U).text, o.loc(r))
-r = o.post(U, ['full_name', 'email', 'job_title'], {'email': 'owner@eventora.test'})
+r = o.post(U, ['full_name', 'email', 'job_title'], {'email': 'superadmin@eventora.test'})
 check('C3 duplicate email refused', 'already uses' in o.loc(r), o.loc(r))
 r = o.post(U, ['user_id', 'role'], {'role': 'reception', 'event_id': ''})
 check('C4 one-event role needs an event', 'choose the event' in o.loc(r), o.loc(r))
@@ -219,31 +219,31 @@ act = [f for f in a.forms(AU) if f[1].get('status') == 'active'][0]
 a.s.post(B + AU, files={act[0]: (None, ''), **{k: (None, v) for k, v in act[1].items()}}, allow_redirects=False)
 check('E5 admin reactivates', C().login('attendee@eventora.test') == '/portal')
 # owner protection
-op = o.get('/admin/users?q=owner@').text
+op = o.get('/admin/users?q=superadmin@').text
 oid = re.search(r'/admin/users/([0-9a-f-]{36})', op).group(1); OU = f'/admin/users/{oid}'
 def forge(c, own, match, over):
     # Since patch 24 the owner's page does not exist for an admin, so send the form from the admin's own page with the owner's id.
     f = c.find(own, match); payload = {**f[1], **over}
     return c.s.post(B + own, files={f[0]: (None, ''), **{k: (None, str(v)) for k, v in payload.items()}}, allow_redirects=False)
 r = forge(a, AU, ['id', 'password', 'confirm'], {'id': oid, 'password': 'HackedOwner1', 'confirm': 'HackedOwner1'})
-check('E6 admin cannot set owner password', 'Only an owner' in a.loc(r), a.loc(r))
-check('E7 owner password unchanged', C().login('owner@eventora.test') == '/admin')
+check('E6 admin cannot set owner password', 'Only a Super Admin' in a.loc(r), a.loc(r))
+check('E7 owner password unchanged', C().login('superadmin@eventora.test') == '/admin')
 r = forge(a, AU, ['full_name', 'email', 'id'], {'id': oid, 'full_name': 'Pwned'})
-check('E8 admin cannot edit owner', 'Only an owner' in a.loc(r), a.loc(r))
+check('E8 admin cannot edit owner', 'Only a Super Admin' in a.loc(r), a.loc(r))
 r = forge(a, AU, ['id', 'status'], {'id': oid, 'status': 'disabled'})
-check('E9 admin cannot deactivate owner', 'Only an owner' in a.loc(r), a.loc(r))
+check('E9 admin cannot deactivate owner', 'Only a Super Admin' in a.loc(r), a.loc(r))
 check('E10 the owner\'s page is not shown to an admin', a.get(OU).status_code == 404, a.get(OU).status_code)
 r = a.post(AU, ['user_id', 'role'], {'role': 'admin'})
-check('E11 admin cannot give Admin role', 'Only an owner' in a.loc(r), a.loc(r))
+check('E11 admin cannot give Admin role', 'Only a Super Admin' in a.loc(r), a.loc(r))
 r = a.post(AU, ['user_id', 'role'], {'role': 'owner'})
-check('E12 admin cannot give Owner role', ('Only an owner' in a.loc(r) or 'choose a role' in a.loc(r).lower()), a.loc(r))
+check('E12 admin cannot give Owner role', ('Only a Super Admin' in a.loc(r) or 'choose a role' in a.loc(r).lower()), a.loc(r))
 check('E13 admin role list hides owner/admin', 'value="owner"' not in a.get(AU).text.split('Add a role')[1])
 r = a.post('/admin/users', ['full_name', 'email', 'role'], {'full_name': 'Sneaky', 'email': 'sneaky@example.test', 'role': 'admin', 'password': 'Sneaky1234'})
-check('E14 admin cannot invite an admin', 'Only an owner' in a.loc(r), a.loc(r))
+check('E14 admin cannot invite an admin', 'Only a Super Admin' in a.loc(r), a.loc(r))
 # admin cannot remove owner's role
 ofs = [f for f in o.forms(OU) if set(f[1].keys()) == {'id'} and f[1]['id'] != oid]
 r = a.s.post(B + OU, files={ofs[0][0]: (None, ''), 'id': (None, ofs[0][1]['id'])}, allow_redirects=False) if ofs else None
-check('E15 admin cannot remove owner role', r is not None and 'Only an owner' in a.loc(r), a.loc(r) if r else 'no form')
+check('E15 admin cannot remove owner role', r is not None and 'Only a Super Admin' in a.loc(r), a.loc(r) if r else 'no form')
 check('E16 an admin cannot change roles (Roles & access is the Super Admin\'s)', a.get('/admin/roles').status_code in (302, 303, 307))
 # staff still locked out
 check('E17 staff cannot open users', s.get('/admin/users').status_code == 307)

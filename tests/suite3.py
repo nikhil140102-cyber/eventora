@@ -10,7 +10,7 @@ def text(r): return re.sub(r'\s+',' ',re.sub('<[^>]+>',' ',r.text))
 slug='demo-summit-2027'
 
 sa=C(); sa.login('superadmin@eventora.test')
-ow=C(); ow.login('owner@eventora.test')
+ow=C(); ow.login('admin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 st=C(); st.login('intern@eventora.test')
 cl=C(); cl.login('client@eventora.test')
@@ -20,7 +20,7 @@ def uid_of(c, email):
     t=c.get('/admin/users').text
     for u in set(re.findall(r'/admin/users/([0-9a-f-]{36})',t)):
         if email in c.get('/admin/users/'+u).text: return u
-SA=uid_of(sa,'superadmin@eventora.test'); OW=uid_of(sa,'owner@eventora.test')
+SA=uid_of(sa,'superadmin@eventora.test'); OW=uid_of(sa,'admin@eventora.test')
 
 # ---- 1. Super Admin hierarchy
 print('-- hierarchy')

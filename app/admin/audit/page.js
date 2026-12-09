@@ -3,7 +3,7 @@ import Dash from '@/components/Dash.js';
 import { PageHead } from '@/components/ui.js';
 import { guard } from '@/lib/guard.js';
 import { db } from '@/lib/db.js';
-import { clientFilter, userRoles } from '@/lib/permissions.js';
+import { clientFilterNoPlatform, userRoles } from '@/lib/permissions.js';
 import { auditInClientsSql } from '@/lib/clients.js';
 import { getSettings } from '@/lib/settings.js';
 import { fmt } from '@/lib/format.js';
@@ -13,14 +13,14 @@ export const dynamic = 'force-dynamic';
 const PER = 50;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Who did what, and when. Open to anyone who holds "View the audit log" (the Admin, the Owner and the Super Admin).
+// Who did what, and when. Open to anyone who holds "View the audit log" (the Admin and the Super Admin).
 // By default an Admin does not see what a Super Admin did: the Super Admin is the developer's role, and the Admin is the client's.
 // A Super Admin can turn that on in Platform settings.
 export default async function AuditPage({ searchParams }) {
   const sp = await searchParams;
   const me = await guard('audit.view');
   const mine = (await userRoles(me.id)).map((r) => r.key);
-  const senior = mine.includes('super_admin') || mine.includes('owner');
+  const senior = mine.includes('super_admin');
   const hideSuper = !senior && (await getSettings()).audit_show_super !== '1';
 
   const who = /^[0-9a-f-]{36}$/i.test(String(sp.who || '')) ? String(sp.who) : '';
@@ -35,7 +35,7 @@ export default async function AuditPage({ searchParams }) {
   const args = [];
   const arg = (v) => { args.push(v); return `$${args.length}`; };
   // An admin sees only what happened inside their own client(s); a Super Admin sees every client.
-  const scope = await clientFilter(me.id);
+  const scope = await clientFilterNoPlatform(me.id);
   if (scope !== null) where.push(auditInClientsSql(args.push(scope)));
   if (hideSuper) where.push(`not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')`);
   if (who) where.push(`a.actor_id = ${arg(who)}::uuid`);
@@ -90,7 +90,7 @@ export default async function AuditPage({ searchParams }) {
     return t ? `/admin/audit?${t}` : '/admin/audit';
   };
   const filtered = Boolean(who || area || from || to || q);
-  const ROLE_LABEL = { super_admin: 'Super Admin', owner: 'Owner', admin: 'Admin', event_manager: 'Event manager', reception: 'Registration desk', photographer: 'Photographer', intern: 'Intern', vendor: 'Vendor', client: 'Client', attendee: 'Guest' };
+  const ROLE_LABEL = { super_admin: 'Super Admin', admin: 'Admin', event_manager: 'Event manager', reception: 'Registration desk', photographer: 'Photographer', intern: 'Intern', vendor: 'Vendor', client: 'Client', attendee: 'Guest' };
 
   return (
     <Dash active="audit">

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Dash from '@/components/Dash.js';
 import { Alert, Badge, BarChart, PageHead, Progress, Stat } from '@/components/ui.js';
 import { guard } from '@/lib/guard.js';
-import { can, clientFilter, userPermissions, userRoles } from '@/lib/permissions.js';
+import { can, clientFilter, clientFilterNoPlatform, userPermissions, userRoles } from '@/lib/permissions.js';
 import { getSettings } from '@/lib/settings.js';
 import { auditInClientsSql } from '@/lib/clients.js';
 import { db } from '@/lib/db.js';
@@ -85,10 +85,11 @@ export default async function AdminHome({ searchParams }) {
 
   // The same rule as the Audit log: an Admin does not see what a Super Admin did unless the Super Admin allows it in Platform settings.
   const myKeys = perms.has('audit.view') ? (await userRoles(user.id)).map((r) => r.key) : [];
-  const hideSuper = !myKeys.includes('super_admin') && !myKeys.includes('owner') && (await getSettings()).audit_show_super !== '1';
+  const hideSuper = !myKeys.includes('super_admin') && (await getSettings()).audit_show_super !== '1';
   const actWhere = [];
   const actArgs = [];
-  if (scope !== null) { actArgs.push(scope); actWhere.push(auditInClientsSql(actArgs.length)); }
+  const actScope = await clientFilterNoPlatform(user.id);
+  if (actScope !== null) { actArgs.push(actScope); actWhere.push(auditInClientsSql(actArgs.length)); }
   if (hideSuper) actWhere.push(`not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')`);
   const activity = perms.has('audit.view')
     ? await db.rows(`select a.action, a.created_at, u.full_name, u.email from audit_log a left join users u on u.id = a.actor_id

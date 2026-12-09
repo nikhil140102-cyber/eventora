@@ -36,7 +36,7 @@ f=[x for x in lc.forms('/login') if 'password' in x[1]][0]; k,fields,_=f
 r=lc.s.post(B+'/login',files={k:(None,''),**{a:(None,str(v)) for a,v in {**fields,'email':'admin@eventora.test','password':'Eventora@123'}.items()}},allow_redirects=False)
 T('sixth attempt is locked out (even with the right password)', 'Too many attempts' in loc(r), loc(r))
 # ---- emails page: state banner and test email
-ad=C(); ad.login('owner@eventora.test')
+ad=C(); ad.login('superadmin@eventora.test')
 h=ad.get('/admin/emails').text.replace('<!-- -->','')
 T('emails page says sending is not set up', 'Email sending is not set up' in h)
 T('test email button present', 'Send me a test email' in h)

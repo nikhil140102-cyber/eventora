@@ -25,7 +25,7 @@ export default async function PlatformPage({ searchParams }) {
     db.rows(
       `select u.id, u.full_name, u.email, u.status, u.last_login_at, r.key, r.name as role
          from memberships m join roles r on r.id = m.role_id join users u on u.id = m.user_id
-        where r.key in ('super_admin','owner') order by (r.key = 'super_admin') desc, u.full_name`
+        where r.key = 'super_admin' order by u.full_name`
     ),
     db.one(
       `select (select count(*)::int from users) as users,
@@ -107,13 +107,13 @@ export default async function PlatformPage({ searchParams }) {
       </form>
 
       <div className="card tight">
-        <div className="toolbar"><b>Super Admins and Owners</b><span className="muted small">Only a Super Admin can add or change a Super Admin. Owners can change Owners. There must always be at least one Super Admin.</span></div>
+        <div className="toolbar"><b>Super Admins</b><span className="muted small">Only a Super Admin can add or change a Super Admin. There must always be at least one Super Admin.</span></div>
         <table className="tbl-pad">
           <thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last login</th><th /></tr></thead>
           <tbody>{top.map((t, i) => (
             <tr key={`${t.id}-${i}`}>
               <td><b>{t.full_name || t.email}</b><div className="muted small">{t.email}</div></td>
-              <td><Badge tone={t.key === 'super_admin' ? 'indigo' : 'grey'}>{t.role}</Badge></td>
+              <td><Badge tone="indigo">{t.role}</Badge></td>
               <td><Badge>{t.status}</Badge></td>
               <td className="muted small nowrap">{t.last_login_at ? fmt(t.last_login_at) : 'Never'}</td>
               <td><Link className="btn small secondary" href={`/admin/users/${t.id}`}>Open</Link></td>
@@ -121,13 +121,13 @@ export default async function PlatformPage({ searchParams }) {
           ))}</tbody>
         </table>
         <details style={{ padding: '0 20px 16px' }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>+ Add a Super Admin or Owner</summary>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>+ Add a Super Admin</summary>
           <form action={inviteUser} style={{ marginTop: 10 }}>
             <input type="hidden" name="return_to" value="/admin/platform" />
             <div className="form-grid">
               <div><label htmlFor="p_name">Full name</label><input id="p_name" name="full_name" required /></div>
               <div><label htmlFor="p_email">Email</label><input id="p_email" name="email" type="email" required /></div>
-              <div><label htmlFor="p_role">Role</label><select id="p_role" name="role" defaultValue="owner"><option value="owner">Owner</option><option value="super_admin">Super Admin</option></select></div>
+              <input type="hidden" name="role" value="super_admin" />
               <div><label htmlFor="p_pw">Password (optional)</label><input id="p_pw" name="password" type="text" minLength={8} autoComplete="off" placeholder="Leave empty to email a temporary one" /></div>
             </div>
             <button>Add</button>

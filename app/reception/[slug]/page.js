@@ -27,7 +27,7 @@ export default async function ReceptionEvent({ params, searchParams }) {
   if (!event) notFound();
   if (!(await can(user.id, 'reception.desk', event.id))) redirect('/forbidden');
 
-  // Only people with the reception.edit permission (Super Admin, Owner, Admin, Event manager, Registration desk) can change the list.
+  // Only people with the reception.edit permission (Super Admin, Admin, Event manager, Registration desk) can change the list.
   const canEdit = await can(user.id, 'reception.edit', event.id);
   // With reception.id_check and the Documents module on, a scanned pass opens the guest's ID picture so the desk can match the face before checking them in.
   const canIdCheck = (await can(user.id, 'reception.id_check', event.id)) && (await eventFeatures(event.id)).has('documents');

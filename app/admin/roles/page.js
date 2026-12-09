@@ -12,10 +12,10 @@ export const dynamic = 'force-dynamic';
 export default async function RolesPage({ searchParams }) {
   const sp = await searchParams;
   const me = await guard('role.manage');
-  if (!(await isPlatformUser(me.id))) redirect('/forbidden'); // roles are shared by every client: Super Admin and Owner only
+  if (!(await isPlatformUser(me.id))) redirect('/forbidden'); // roles are shared by every client: Super Admin only
   const myKeys = (await userRoles(me.id)).map((r) => r.key);
-  // A Super Admin or an owner can change every role. An Admin changes the team roles; the Admin role itself stays as it is.
-  const top = myKeys.includes('super_admin') || myKeys.includes('owner');
+  // The Super Admin can change every role.
+  const top = myKeys.includes('super_admin');
   const roles = await db.rows(
     `select r.*, (select count(*)::int from memberships m where m.role_id = r.id) as people from roles r
       where r.key = any($1)
@@ -62,7 +62,7 @@ function GroupRows({ group, roles, granted, top }) {
           <td><b>{p.label}</b><div className="muted small">{p.key}</div></td>
           {roles.map((r) => {
             const locked = LOCKED_ROLES.includes(r.key) || SUPER_ONLY.includes(p.key) || (!top && r.key === 'admin');
-            const on = (r.key === 'super_admin') || (r.key === 'owner' && !SUPER_ONLY.includes(p.key)) || granted.has(`${r.key}|${p.key}`);
+            const on = (r.key === 'super_admin') || granted.has(`${r.key}|${p.key}`);
             return (
               <td key={r.id}>
                 <input type="checkbox" name={`p__${r.key}__${p.key}`} defaultChecked={on} disabled={locked} aria-label={`${r.name}: ${p.label}`} />

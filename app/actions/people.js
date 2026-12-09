@@ -6,7 +6,7 @@ import { guardPlatform, str, url } from '@/lib/guard.js';
 import { isEmail } from '@/lib/format.js';
 import { audit } from '@/lib/audit.js';
 
-// The do-not-contact list is shared across every client, so only a Super Admin (or Owner) may change it.
+// The do-not-contact list is shared across every client, so only a Super Admin may change it.
 // Every export here is callable from the browser, so each one checks its own permission.
 
 // Mark a person as do-not-contact (or allow contact again). Keyed by email, so it covers every event.

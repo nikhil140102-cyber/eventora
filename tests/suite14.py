@@ -31,7 +31,7 @@ cl=C(); cl.login('client@eventora.test')
 em=C(); em.login('eventmanager@eventora.test')
 vd=C(); vd.login('vendor@eventora.test')
 rc=C(); rc.login('reception@eventora.test')
-ow=C(); ow.login('owner@eventora.test')
+ow=C(); ow.login('superadmin@eventora.test')
 D='/admin/events/demo-summit-2027'; G=D+'/guests'
 import json
 
@@ -438,7 +438,7 @@ sk=st.get(R); T('staff opens the desk', sk.status_code==200)
 T('staff sees no edit buttons or walk-in', 'Add a walk-in' not in sk.text and 'aria-label="Edit"' not in sk.text)
 r=send(st,R,f0,{'full_name':'Hacked'}); T('staff cannot post an edit', 'Hacked' not in ad.get(G).text and 'Hacked' not in rc.get(R).text, r.status_code)
 r=send(st,R,wf[0],{'full_name':'Hack Walkin'}); T('staff cannot add a walk-in', 'Hack Walkin' not in ad.get(G).text, r.status_code)
-for who in ('admin','owner','superadmin','eventmanager'):
+for who in ('admin','superadmin','eventmanager'):
     x=C(); x.login(who+'@eventora.test'); T(who+' can edit at the desk', 'Add a walk-in' in x.get(R).text)
 r=send(at,R,f0,{'full_name':'Hacked2'}); T('attendee cannot post an edit', 'Hacked2' not in ad.get(G).text)
 print(f'PASSED {P} FAILED {F}')

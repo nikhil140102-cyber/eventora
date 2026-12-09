@@ -60,7 +60,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
       : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [clientScope]);
 
   const clientNames = !platform && myClients && myClients.length ? (await db.rows('select name from clients where id = any($1::uuid[]) order by lower(name)', [myClients])).map((c) => c.name) : [];
-  const clientLabel = clientNames.length > 2 ? `${clientNames.slice(0, 2).join(', ')} +${clientNames.length - 2}` : clientNames.join(', ');
+  const clientLabel = !platform && myClients === null ? 'All clients' : clientNames.length > 2 ? `${clientNames.slice(0, 2).join(', ')} +${clientNames.length - 2}` : clientNames.join(', ');
   const roleName = roles.length ? [...new Set(roles.map((r) => r.name))].join(', ') : 'Member';
   const initials = (user.full_name || user.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -75,7 +75,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
           <SideToggle />
         </div>
 
-        {clientLabel ? <div className="client-chip" title="You see only this client's events, team and guests">{clientLabel}</div> : null}
+        {clientLabel ? <div className="client-chip" title={clientLabel === 'All clients' ? 'You see every client\'s events, team and guests' : "You see only this client's events, team and guests"}>{clientLabel}</div> : null}
         {isAdmin ? (
           <>
             <div className="sec">Run</div>

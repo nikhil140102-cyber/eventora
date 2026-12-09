@@ -10,7 +10,7 @@ def T(n,c,x=''):
 E='demo-summit-2027'; D=f'/admin/events/{E}'; REGS=D+'/registrations'; BOARDS=D+'/boards'; PUB=D+'/public'
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
-ow=C(); ow.login('owner@eventora.test')
+ow=C(); ow.login('superadmin@eventora.test')
 an=C()
 _n=[0]
 def em(tag='x'):

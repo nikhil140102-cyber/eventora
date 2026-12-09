@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
 import { guard, str, url } from '@/lib/guard.js';
 import { fromInput, isEmail, isUuid, slugify } from '@/lib/format.js';
-import { getOrg, can, canUseClient, clientFilter, isPlatformUser } from '@/lib/permissions.js';
+import { getOrg, can, canUseClient, clientFilter, isPlatformUser, seesAllClients } from '@/lib/permissions.js';
 import { addClientMember, canManageUser, onlyClientOf } from '@/lib/clients.js';
 import { sendAcceptance, sendGuestLogin, sendRejection } from '@/lib/approval.js';
 import { isGuestOnly, issueGuestAccess, extendGuestAccess } from '@/lib/guestaccess.js';
@@ -46,13 +46,14 @@ const optNum = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v))
 
 /* ---------- Clients: which client a new event or team member belongs to ---------- */
 
-// The client chosen on the form. With none chosen: an admin who works for one client uses it, and a Super Admin or Owner uses the
-// Default client. An admin with several clients must choose. Anyone may only pick a client they work for (a Super Admin: any active one).
+// The client chosen on the form. With none chosen: an admin who works for one client uses it, and a Super Admin (or an Admin of the Default
+// client, who sees every client) uses the Default client. An admin with several clients must choose. Anyone may only pick a client they
+// work for (a Super Admin or an Admin of the Default client: any active one).
 async function resolveClient(actor, formData, backTo) {
   const asked = str(formData, 'client_id');
   if (asked && !isUuid(asked)) redirect(url(backTo, { error: 'Please choose a client.' }));
   let id = asked || (await onlyClientOf(actor.id));
-  if (!id && (await isPlatformUser(actor.id))) {
+  if (!id && (await seesAllClients(actor.id))) {
     const def = await db.one('select id from clients where is_default and status = $1', ['active']);
     id = def ? def.id : null;
   }
@@ -684,35 +685,32 @@ export async function sendTestEmail() {
   redirect(url('/admin/emails', { error: `The test email failed: ${row?.error || 'unknown error'}. Check SMTP_URL and MAIL_FROM.` }));
 }
 
-/* ---------- Users (user.manage: owners and admins) and roles (role.manage: owners) ---------- */
+/* ---------- Users (user.manage: Super Admin and Admins) and roles (role.manage: Super Admin) ---------- */
 
 const usersBack = (formData, params = {}) => {
   const r = str(formData, 'return_to');
   return url(r.startsWith('/admin/users') || r === '/admin/platform' ? r.split('?')[0] : '/admin/users', params);
 };
 
-// Who may change whom. Super Admin sits above Owner, Owner above Admin:
-//  - only a Super Admin can change a Super Admin account or give or remove the Super Admin role;
-//  - an Owner (or a Super Admin) can change Owner accounts and give the Owner and Admin roles;
-//  - an Admin manages everyone else, but cannot touch Owner or Super Admin accounts, and cannot hand out
-//    the Owner, Admin or Super Admin role (that would let them promote themselves).
+// Who may change whom. The Super Admin sits above the Admins:
+//  - only a Super Admin can change a Super Admin account or give or remove the Super Admin and Admin roles;
+//  - an Admin manages the people of their own client(s), but cannot touch a Super Admin account and cannot hand out
+//    the Admin or Super Admin role (that would let them promote themselves).
 async function holdsRole(userId, key) {
   return !!(await db.one(`select 1 as x from memberships m join roles r on r.id = m.role_id where m.user_id = $1 and r.key = $2 limit 1`, [userId, key]));
 }
-async function isOwnerUser(userId) { return holdsRole(userId, 'owner'); }
 async function isSuperUser(userId) { return holdsRole(userId, 'super_admin'); }
 async function guardTarget(actor, targetId, backTo) {
   if (targetId === actor.id) return;
   const actorSuper = await isSuperUser(actor.id);
   if (!actorSuper && (await isSuperUser(targetId))) redirect(url(backTo, { error: 'Only a Super Admin can change a Super Admin account.' }));
-  if (!actorSuper && (await isOwnerUser(targetId)) && !(await isOwnerUser(actor.id))) redirect(url(backTo, { error: 'Only an owner can change an owner account.' }));
   // An admin only manages people who belong to their own client(s). Someone connected to another client can only be changed by a Super Admin.
   if (!(await canManageUser(actor.id, targetId))) redirect(url(backTo, { error: 'You can only manage people who work for your own client.' }));
 }
 async function guardRoleKey(actor, roleKey, backTo) {
   const actorSuper = await isSuperUser(actor.id);
   if (roleKey === 'super_admin' && !actorSuper) redirect(url(backTo, { error: 'Only a Super Admin can give or remove the Super Admin role.' }));
-  if (['owner', 'admin'].includes(roleKey) && !actorSuper && !(await isOwnerUser(actor.id))) redirect(url(backTo, { error: 'Only an owner can give or remove the Owner and Admin roles.' }));
+  if (roleKey === 'admin' && !actorSuper) redirect(url(backTo, { error: 'Only a Super Admin can give or remove the Admin role.' }));
 }
 
 export async function inviteUser(formData) {
@@ -814,10 +812,6 @@ export async function removeMembership(formData) {
       const supers = await db.one(`select count(*)::int as n from memberships mm join roles rr on rr.id = mm.role_id where rr.key = 'super_admin'`);
       if (supers.n <= 1) redirect(url(target, { error: 'You cannot remove the last Super Admin.' }));
     }
-    if (m.key === 'owner') {
-      const owners = await db.one(`select count(*)::int as n from memberships mm join roles rr on rr.id = mm.role_id where rr.key = 'owner'`);
-      if (owners.n <= 1) redirect(url(target, { error: 'You cannot remove the last owner.' }));
-    }
     await db.query('delete from memberships where id = $1', [id]);
     await audit(db, actor.id, 'membership.removed', 'user', m.user_id, { role: m.key, role_name: m.role_name, event_id: m.event_id });
   }
@@ -868,9 +862,8 @@ export async function resendUserLogin(formData) {
 export async function saveRolePermissions(formData) {
   const actor = await guard('role.manage');
   if (!(await isPlatformUser(actor.id))) redirect('/forbidden'); // roles are shared by every client
-  // A Super Admin or an owner may change every role. An Admin may change the team roles (Registration desk, Photographer, Intern, Guest)
-  // but not the Admin role itself, so the client's admins cannot lock themselves out.
-  const top = (await isSuperUser(actor.id)) || (await isOwnerUser(actor.id));
+  // Only the Super Admin gets here (checked above), so every role on the screen may be changed.
+  const top = await isSuperUser(actor.id);
   // Only the roles shown on the screen are saved; roles kept out of sight keep what they have.
   const roles = (await db.rows('select id, key, name from roles where key = any($1)', [VISIBLE_ROLES])).filter((r) => !LOCKED_ROLES.includes(r.key) && (top || r.key !== 'admin'));
   const valid = new Set(PERMISSIONS.map((p) => p.key));
