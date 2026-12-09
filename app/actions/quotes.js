@@ -2,13 +2,14 @@
 
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
-import { guard, str, url } from '@/lib/guard.js';
+import { guard, guardPlatform, str, url } from '@/lib/guard.js';
 import { isUuid } from '@/lib/format.js';
 import { eventById } from '@/lib/eventtools.js';
 import { money0, dateOrNull } from '@/lib/money.js';
 import { audit } from '@/lib/audit.js';
 
-// The vendor quotes library (Budget and quotes in the sidebar). Every export is callable from the browser, so each one checks its own permission.
+// The vendor quotes library is shared across every client, so only a Super Admin (or Owner) may add, change or remove its entries.
+// Every export is callable from the browser, so each one checks its own permission.
 
 // Return to the same sub-tab, filters and sort the person was on. Only these keys are carried, whatever the form sends.
 const KEEP = ['tab', 'cat', 'q', 'sort', 'show'];
@@ -26,7 +27,7 @@ function fields(formData) {
 }
 
 export async function addQuote(formData) {
-  const user = await guard('budget.manage');
+  const user = await guardPlatform();
   const v = fields(formData);
   if (!v[0]) redirect(backTo(formData, { error: 'Please enter the vendor name.' }));
   const q = await db.one(
@@ -38,7 +39,7 @@ export async function addQuote(formData) {
 }
 
 export async function updateQuote(formData) {
-  await guard('budget.manage');
+  await guardPlatform();
   const id = str(formData, 'id');
   const v = fields(formData);
   if (!isUuid(id) || !v[0]) redirect(backTo(formData, { error: 'A quote needs a vendor name.' }));
@@ -50,7 +51,7 @@ export async function updateQuote(formData) {
 }
 
 export async function deleteQuote(formData) {
-  const user = await guard('budget.manage');
+  const user = await guardPlatform();
   const id = str(formData, 'id');
   if (isUuid(id)) {
     await db.query('delete from vendor_quotes where id = $1', [id]);

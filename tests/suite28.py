@@ -27,54 +27,56 @@ E='/admin/events/demo-summit-2027'; SLUG='demo-summit-2027'; RP='/reception/'+SL
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 
-# ---------------------------------------------------------------- Roles & access and the Audit log for the Admin
-for p in ('/admin/roles','/admin/audit'):
-    T(f'Admin opens {p}', ad.get(p).status_code==200, ad.get(p).status_code)
+# ---------------------------------------------------------------- Roles & access (Super Admin only since patch 24) and the Audit log for the Admin
+T('Admin opens the Audit log', ad.get('/admin/audit').status_code==200, ad.get('/admin/audit').status_code)
+T('Roles & access is shared by every client, so an Admin is turned away', blocked(ad.get('/admin/roles')), ad.get('/admin/roles').status_code)
+T('Super Admin opens Roles & access', sa.get('/admin/roles').status_code==200)
 others={'intern':'intern@eventora.test','photographer':'photographer@eventora.test','reception':'reception@eventora.test'}
 for k,em_ in others.items():
     x=C(); x.login(em_)
     T(f'{k} cannot open Roles & access or the Audit log', blocked(x.get('/admin/roles')) and blocked(x.get('/admin/audit')), (x.get('/admin/roles').status_code,x.get('/admin/audit').status_code))
 T('Admin still cannot open Platform settings', blocked(ad.get('/admin/platform')))
-rp_admin=clean(ad.get('/admin/roles').text); rp_super=clean(sa.get('/admin/roles').text)
+rp_super=clean(sa.get('/admin/roles').text)
 def box(page,name):
     m=re.search(r'<input[^>]*name="%s"[^>]*>'%re.escape(name),page); return m.group(0) if m else ''
-T('the Admin column is locked for an Admin', 'disabled' in box(rp_admin,'p__admin__role.manage') and 'disabled' in box(rp_admin,'p__admin__audit.view'), box(rp_admin,'p__admin__role.manage'))
 T('the Admin column can be edited by the Super Admin', box(rp_super,'p__admin__user.manage') and 'disabled' not in box(rp_super,'p__admin__user.manage'), box(rp_super,'p__admin__user.manage'))
-T('the Admin can edit the Photographer and Registration desk columns', 'disabled' not in box(rp_admin,'p__photographer__photo.upload') and 'disabled' not in box(rp_admin,'p__reception__reception.edit'), box(rp_admin,'p__photographer__photo.upload'))
-T('Super Admin and Owner stay locked for the Admin', 'disabled' in box(rp_admin,'p__super_admin__user.manage'), box(rp_admin,'p__super_admin__user.manage'))
-T('Admin sees the subtitle for admins', 'Admin role is kept as it is' in rp_admin)
-T('the Admin has Roles & access and Audit log ticked; the Intern and Photographer do not', 'checked' in box(rp_super,'p__admin__role.manage') and 'checked' in box(rp_super,'p__admin__audit.view') and 'checked' not in box(rp_super,'p__intern__audit.view') and 'checked' not in box(rp_super,'p__photographer__role.manage'), (box(rp_super,'p__admin__role.manage'),box(rp_super,'p__intern__audit.view')))
+T('the Super Admin column stays locked', 'disabled' in box(rp_super,'p__super_admin__user.manage'), box(rp_super,'p__super_admin__user.manage'))
+T('the Admin no longer holds Roles & access or email wording; it keeps the Audit log; the Intern and Photographer have neither', 'checked' not in box(rp_super,'p__admin__role.manage') and 'checked' not in box(rp_super,'p__admin__email.template') and 'checked' in box(rp_super,'p__admin__audit.view') and 'checked' not in box(rp_super,'p__intern__audit.view') and 'checked' not in box(rp_super,'p__photographer__role.manage'), (box(rp_super,'p__admin__role.manage'),box(rp_super,'p__admin__audit.view')))
 
-# The Admin changes what the Photographer can do
-f=[x for x in ad.forms('/admin/roles') if 'p__photographer__photo.upload' in x[1]][0]
-def save_roles(c,data):
-    ff=[x for x in c.forms('/admin/roles') if any(k.startswith('p__photographer__') or k.startswith('p__reception__') for k in x[1])][0]
+# The Super Admin changes what the Photographer can do
+f=[x for x in sa.forms('/admin/roles') if 'p__photographer__photo.upload' in x[1]][0]
+def save_roles(c,data,form=None):
+    ff=form or [x for x in c.forms('/admin/roles') if any(k.startswith('p__photographer__') or k.startswith('p__reception__') for k in x[1])][0]
     payload=dict(ff[1]);
     for k,v in data.items():
         if v is None: payload.pop(k,None)
         else: payload[k]=v
     files={ff[0]:(None,''),**{k:(None,str(v)) for k,v in payload.items()}}
     return c.s.post(B+'/admin/roles',files=files,allow_redirects=False)
-r=save_roles(ad,{'p__photographer__photo.upload':None}); T('Admin switches a Photographer permission off', 'Permissions saved' in ad.loc(r), ad.loc(r))
+r=save_roles(sa,{'p__photographer__photo.upload':None}); T('Super Admin switches a Photographer permission off', 'Permissions saved' in sa.loc(r), sa.loc(r))
 T('it is saved', 'checked' not in box(clean(sa.get('/admin/roles').text),'p__photographer__photo.upload'), box(clean(sa.get('/admin/roles').text),'p__photographer__photo.upload'))
-r=save_roles(ad,{'p__photographer__photo.upload':'on'}); T('and back on', 'Permissions saved' in ad.loc(r) and 'checked' in box(clean(sa.get('/admin/roles').text),'p__photographer__photo.upload'), ad.loc(r))
-r=save_roles(ad,{}); T('saving without a change says so', 'Nothing was changed' in ad.loc(r), ad.loc(r))
+r=save_roles(sa,{'p__photographer__photo.upload':'on'}); T('and back on', 'Permissions saved' in sa.loc(r) and 'checked' in box(clean(sa.get('/admin/roles').text),'p__photographer__photo.upload'), sa.loc(r))
+r=save_roles(sa,{}); T('saving without a change says so', 'Nothing was changed' in sa.loc(r), sa.loc(r))
 rp_super=clean(sa.get('/admin/roles').text)
-T('the Admin role is untouched by an Admin saving the form', 'checked' in box(rp_super,'p__admin__role.manage') and 'checked' in box(rp_super,'p__admin__audit.view') and 'checked' in box(rp_super,'p__admin__user.manage'))
-T('the Admin can still open Roles & access afterwards', ad.get('/admin/roles').status_code==200)
-# a forged post that tries to change the Admin column is ignored
+T('the Admin role is unchanged by saving the form', 'checked' in box(rp_super,'p__admin__audit.view') and 'checked' in box(rp_super,'p__admin__user.manage') and 'checked' not in box(rp_super,'p__admin__role.manage'))
+# an Admin cannot save roles by calling the action with the Super Admin's form
+r=save_roles(ad,{'p__photographer__photo.upload':None},form=f); T('an Admin cannot change a role by calling the action', blocked(r) or 'Permissions saved' not in ad.loc(r), ad.loc(r))
+T('the Photographer permission is still on', 'checked' in box(clean(sa.get('/admin/roles').text),'p__photographer__photo.upload'))
+# a forged post that tries to give the Admin the platform permission is ignored
 fl={f[0]:(None,''),**{k:(None,str(v)) for k,v in f[1].items()},'p__admin__user.manage':(None,'on'),'p__admin__platform.manage':(None,'on')}
-ad.s.post(B+'/admin/roles',files=fl,allow_redirects=False)
+sa.s.post(B+'/admin/roles',files=fl,allow_redirects=False)
 rp_super=clean(sa.get('/admin/roles').text)
 T('a forged post cannot give the Admin platform.manage', 'checked' not in box(rp_super,'p__admin__platform.manage'), box(rp_super,'p__admin__platform.manage'))
 
-# ---- the log reads in plain words
-au=clean(ad.get('/admin/audit').text)
+# ---- the log reads in plain words (read as the Super Admin, who sees every entry)
+au=clean(sa.get('/admin/audit').text)
 T('the log names who and what', 'Changed what the Photographer role can do' in au and 'Switched off: Upload photos and videos' in au and 'Switched on: Upload photos and videos' in au, re.findall(r'Changed what[^<]{0,160}',au)[:2])
 T('old entries without a role name still read well', 'the a role' not in au and 'a role role' not in au, re.findall(r'[^>]{0,40}a role[^<]{0,40}',au)[:2])
-T('the log shows the person with a role badge', 'audit-role' in au and 'Admin' in au)
+T('the log shows the person with a role badge', 'audit-role' in au and 'Super Admin' in au)
 T('the log has filters and a Kind column', 'name="who"' in au and 'name="area"' in au and 'name="from"' in au and 'name="q"' in au and 'Kind' in au)
-# Super Admin entries are hidden from the Admin unless the Platform switch is on
+T('the Admin does not see the Super Admin\'s role change (it is not about their client)', 'Changed what the Photographer role can do' not in clean(ad.get('/admin/audit').text))
+# Super Admin entries are hidden from the Admin unless the Platform switch is on, and then only the ones about the Admin's own client show
+sa.post(E,['event_id','title','status'],{})  # the Super Admin saves the demo event (an entry about the Admin's client)
 pf=[x for x in sa.forms('/admin/platform') if 'org_name' in x[1]][0]
 def platform(extra):
     fl={pf[0]:(None,''),**{k:(None,str(v)) for k,v in {**pf[1],**extra}.items()}}
@@ -88,15 +90,16 @@ who_opts=re.findall(r'<option value="([0-9a-f-]{36})"[^>]*>([^<]*)</option>',au)
 T('the Admin cannot pick the Super Admin in the Who list', sup_name and all(sup_name!=n for _,n in who_opts) and len(who_opts)>=1, (sup_name,who_opts[:5]))
 r=platform({'audit_show_super':'on'}); T('Super Admin switches the setting on', 'Platform settings saved' in sa.loc(r), sa.loc(r))
 au=clean(ad.get('/admin/audit').text)
-T('then the Admin sees the Super Admin entry too', 'Saved the platform settings' in au)
+T('then the Admin sees what the Super Admin did to their own client', f'<b>{sup_name}</b>' in au, re.findall(r'<b>[^<]*</b>',au)[:6])
+T('but still not platform-wide entries that are not about their client', 'Saved the platform settings' not in au)
 T('the Admin sees the Super Admin in the Who list then', any(sup_name==n for _,n in re.findall(r'<option value="([0-9a-f-]{36})"[^>]*>([^<]*)</option>',au)))
 r=platform({}); T('and it can be switched off again', 'Platform settings saved' in sa.loc(r), sa.loc(r))
-T('the Admin does not see it again', 'Saved the platform settings' not in clean(ad.get('/admin/audit').text))
+T('the Admin does not see the Super Admin again', f'<b>{sup_name}</b>' not in clean(ad.get('/admin/audit').text))
 T('the home of an Admin hides it too', 'Saved the platform settings' not in clean(ad.get('/admin').text))
 # filters
-T('filter by area keeps only that kind', 'Changed what the Photographer role can do' in clean(ad.get('/admin/audit?area=team').text) and 'Changed what the Photographer role can do' not in clean(ad.get('/admin/audit?area=media').text))
-T('filter by search word', 'Photographer' in clean(ad.get('/admin/audit?q=Photographer').text) and 'Nothing matches' in clean(ad.get('/admin/audit?q=zzzqqqnothing').text))
-T('filter by date: today has entries, an old week has none', 'Changed what the Photographer role can do' in clean(ad.get('/admin/audit?from=2020-01-01').text) and 'Nothing matches' in clean(ad.get('/admin/audit?from=2020-01-01&to=2020-01-31').text))
+T('filter by area keeps only that kind', 'Changed what the Photographer role can do' in clean(sa.get('/admin/audit?area=team').text) and 'Changed what the Photographer role can do' not in clean(sa.get('/admin/audit?area=media').text))
+T('filter by search word', 'Photographer' in clean(sa.get('/admin/audit?q=Photographer').text) and 'Nothing matches' in clean(sa.get('/admin/audit?q=zzzqqqnothing').text))
+T('filter by date: today has entries, an old week has none', 'Changed what the Photographer role can do' in clean(sa.get('/admin/audit?from=2020-01-01').text) and 'Nothing matches' in clean(sa.get('/admin/audit?from=2020-01-01&to=2020-01-31').text))
 T('a bad date or person is ignored, not an error', ad.get('/admin/audit?from=nonsense&who=x%27%3Bdrop&area=zzz&page=-3').status_code==200)
 
 # ---- paging: more than 50 entries gives an Older link
@@ -278,7 +281,7 @@ sql("delete from _migrations where name in ('032_eventora_admin_roles_audit','03
 T('the old database really lacks them', sql("select count(*)::int as n from role_permissions where permission in ('reception.id_check','role.manage','audit.view') and role_id in (select id from roles where key in ('admin','reception'))")==[{'n':0}])
 start()
 ad=C(); ad.login('admin@eventora.test'); sa=C(); sa.login('superadmin@eventora.test')
-T('the Admin opens Roles & access and the log again after the update', ad.get('/admin/audit').status_code==200 and ad.get('/admin/roles').status_code==200, (ad.get('/admin/audit').status_code,ad.get('/admin/roles').status_code))
+T('the Admin opens the log again after the update; Roles & access stays the Super Admin\'s', ad.get('/admin/audit').status_code==200 and blocked(ad.get('/admin/roles')), (ad.get('/admin/audit').status_code,ad.get('/admin/roles').status_code))
 rp_super=clean(sa.get('/admin/roles').text)
 T('migration 033 ticks the desk permission for the Admin, Registration desk and Intern, not for the Photographer', all('checked' in box(rp_super,'p__%s__reception.id_check'%k) for k in ('admin','reception','intern')) and 'checked' not in box(rp_super,'p__photographer__reception.id_check'))
 stop()

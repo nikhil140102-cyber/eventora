@@ -3,7 +3,8 @@ import Dash from '@/components/Dash.js';
 import { PageHead } from '@/components/ui.js';
 import { guard } from '@/lib/guard.js';
 import { db } from '@/lib/db.js';
-import { userRoles } from '@/lib/permissions.js';
+import { clientFilter, userRoles } from '@/lib/permissions.js';
+import { auditInClientsSql } from '@/lib/clients.js';
 import { getSettings } from '@/lib/settings.js';
 import { fmt } from '@/lib/format.js';
 import { AREAS, ROLE_RANK, areaLabel, areaOf, areaPrefixes, describe, detailRows } from '@/lib/auditlog.js';
@@ -33,6 +34,9 @@ export default async function AuditPage({ searchParams }) {
   const where = [];
   const args = [];
   const arg = (v) => { args.push(v); return `$${args.length}`; };
+  // An admin sees only what happened inside their own client(s); a Super Admin sees every client.
+  const scope = await clientFilter(me.id);
+  if (scope !== null) where.push(auditInClientsSql(args.push(scope)));
   if (hideSuper) where.push(`not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')`);
   if (who) where.push(`a.actor_id = ${arg(who)}::uuid`);
   if (area) where.push(`a.action like any(${arg(areaPrefixes(area))}::text[])`);
@@ -68,10 +72,15 @@ export default async function AuditPage({ searchParams }) {
     [...args, ROLE_RANK]
   );
   // The "Who" list: everyone who appears in the log, minus the people this viewer is not shown.
+  const peopleWhere = [];
+  const peopleArgs = [];
+  if (scope !== null) { peopleArgs.push(scope); peopleWhere.push(auditInClientsSql(peopleArgs.length)); }
+  if (hideSuper) peopleWhere.push(`not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')`);
   const people = await db.rows(
     `select distinct u.id, u.full_name, u.email from audit_log a join users u on u.id = a.actor_id
-      ${hideSuper ? `where not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')` : ''}
-      order by u.full_name, u.email`
+      ${peopleWhere.length ? `where ${peopleWhere.join(' and ')}` : ''}
+      order by u.full_name, u.email`,
+    peopleArgs
   );
 
   const keep = { who, area, from, to, q };

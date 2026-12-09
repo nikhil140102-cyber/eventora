@@ -2,7 +2,7 @@ import Dash from '@/components/Dash.js';
 import { Alert, Badge, PageHead } from '@/components/ui.js';
 import { saveTemplate, sendTestEmail } from '@/app/actions/admin.js';
 import { requireUser } from '@/lib/auth.js';
-import { can } from '@/lib/permissions.js';
+import { can, clientFilter, isPlatformUser } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { fmt } from '@/lib/format.js';
 import { redirect } from 'next/navigation';
@@ -13,9 +13,14 @@ export default async function EmailsPage({ searchParams }) {
   const sp = await searchParams;
   const user = await requireUser();
   if (!(await can(user.id, 'email.view'))) redirect('/forbidden');
-  const canEdit = await can(user.id, 'email.template');
+  // The wording of the emails is shared by every client, so only a Super Admin edits it. An admin reads it and sees their own client's sent emails.
+  const canEdit = (await can(user.id, 'email.template')) && (await isPlatformUser(user.id));
+  const scope = await clientFilter(user.id);
   const templates = await db.rows('select * from email_templates order by key');
-  const log = await db.rows('select id, to_email, subject, status, created_at from email_log order by created_at desc limit 30');
+  const log = await db.rows(
+    'select id, to_email, subject, status, created_at from email_log where ($1::uuid[] is null or client_id = any($1::uuid[])) order by created_at desc limit 30',
+    [scope]
+  );
   return (
     <Dash active="emails">
       <PageHead title="Emails" sub="Edit the wording of every email, including the samples used by each event's Email tab. Placeholders: {{name}}, {{email}}, {{company}}, {{event}}, {{date}}, {{venue}}, {{join_link}} (the online link, empty for in-person events), {{password}}, {{login_url}}, {{register_url}}, {{expires}}, {{review_url}}, and {{access}} (the login block in the acceptance email)." />

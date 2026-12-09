@@ -2,7 +2,8 @@ import Dash from '@/components/Dash.js';
 import { Alert, PageHead } from '@/components/ui.js';
 import { saveRolePermissions } from '@/app/actions/admin.js';
 import { guard } from '@/lib/guard.js';
-import { userRoles } from '@/lib/permissions.js';
+import { isPlatformUser, userRoles } from '@/lib/permissions.js';
+import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
 import { PERMISSIONS, LOCKED_ROLES, SUPER_ONLY, VISIBLE_ROLES } from '@/lib/catalog.js';
 
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function RolesPage({ searchParams }) {
   const sp = await searchParams;
   const me = await guard('role.manage');
+  if (!(await isPlatformUser(me.id))) redirect('/forbidden'); // roles are shared by every client: Super Admin and Owner only
   const myKeys = (await userRoles(me.id)).map((r) => r.key);
   // A Super Admin or an owner can change every role. An Admin changes the team roles; the Admin role itself stays as it is.
   const top = myKeys.includes('super_admin') || myKeys.includes('owner');

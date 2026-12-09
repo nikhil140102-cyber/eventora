@@ -2,8 +2,9 @@ import Link from 'next/link';
 import Dash from '@/components/Dash.js';
 import { Alert, Badge, BarChart, PageHead, Progress, Stat } from '@/components/ui.js';
 import { guard } from '@/lib/guard.js';
-import { can, userPermissions, userRoles } from '@/lib/permissions.js';
+import { can, clientFilter, userPermissions, userRoles } from '@/lib/permissions.js';
 import { getSettings } from '@/lib/settings.js';
+import { auditInClientsSql } from '@/lib/clients.js';
 import { db } from '@/lib/db.js';
 import { fmt } from '@/lib/format.js';
 
@@ -44,16 +45,30 @@ export default async function AdminHome({ searchParams }) {
   const user = await guard('event.edit', null);
   const perms = await userPermissions(user.id);
 
-  const events = await db.rows('select d.*, p.stages, p.tasks, p.done_tasks from v_event_dashboard d join v_event_plan p on p.event_id = d.event_id order by d.starts_at nulls last');
+  // Everything on this page is limited to the client(s) the person works for. A Super Admin sees every client.
+  const scope = await clientFilter(user.id);
+  const events = await db.rows(
+    `select d.*, p.stages, p.tasks, p.done_tasks from v_event_dashboard d join v_event_plan p on p.event_id = d.event_id join events ev on ev.id = d.event_id
+      where ($1::uuid[] is null or ev.client_id = any($1::uuid[])) order by d.starts_at nulls last`,
+    [scope]
+  );
   const total = (k) => events.reduce((n, e) => n + (e[k] || 0), 0);
-  const fb = await db.one(`select round(avg(avg_rating)::numeric, 1) as avg, coalesce(sum(answers),0)::int as n from v_feedback_summary where kind = 'rating' and answers > 0`);
-  const missingEmail = (await db.one(`select count(*)::int as n from guests where email = ''`)).n;
+  const fb = await db.one(
+    `select round(avg(s.avg_rating)::numeric, 1) as avg, coalesce(sum(s.answers),0)::int as n from v_feedback_summary s join events ev on ev.id = s.event_id
+      where s.kind = 'rating' and s.answers > 0 and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
+    [scope]
+  );
+  const missingEmail = (await db.one(
+    `select count(*)::int as n from guests g join events ev on ev.id = g.event_id where g.email = '' and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
+    [scope]
+  )).n;
 
   // Last 14 days of sign-ups, with zeros for quiet days.
   const daily = await db.rows(
     `select d::date as day, coalesce(sum(v.n),0)::int as n
        from generate_series((now() at time zone 'Asia/Kolkata')::date - 13, (now() at time zone 'Asia/Kolkata')::date, interval '1 day') d
-       left join v_registrations_daily v on v.day = d::date group by d order by d`
+       left join (select vd.day, vd.n from v_registrations_daily vd join events ev on ev.id = vd.event_id where ($1::uuid[] is null or ev.client_id = any($1::uuid[]))) v on v.day = d::date group by d order by d`,
+    [scope]
   );
   const chart = daily.map((d) => {
     const dt = new Date(d.day);
@@ -71,10 +86,14 @@ export default async function AdminHome({ searchParams }) {
   // The same rule as the Audit log: an Admin does not see what a Super Admin did unless the Super Admin allows it in Platform settings.
   const myKeys = perms.has('audit.view') ? (await userRoles(user.id)).map((r) => r.key) : [];
   const hideSuper = !myKeys.includes('super_admin') && !myKeys.includes('owner') && (await getSettings()).audit_show_super !== '1';
+  const actWhere = [];
+  const actArgs = [];
+  if (scope !== null) { actArgs.push(scope); actWhere.push(auditInClientsSql(actArgs.length)); }
+  if (hideSuper) actWhere.push(`not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')`);
   const activity = perms.has('audit.view')
     ? await db.rows(`select a.action, a.created_at, u.full_name, u.email from audit_log a left join users u on u.id = a.actor_id
-        ${hideSuper ? `where not exists (select 1 from memberships sm join roles sr on sr.id = sm.role_id where sm.user_id = a.actor_id and sr.key = 'super_admin')` : ''}
-        order by a.created_at desc limit 7`)
+        ${actWhere.length ? `where ${actWhere.join(' and ')}` : ''}
+        order by a.created_at desc limit 7`, actArgs)
     : [];
   const canCreate = await can(user.id, 'event.create');
 

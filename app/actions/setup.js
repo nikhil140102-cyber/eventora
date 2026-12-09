@@ -50,17 +50,19 @@ export async function saveSetup(formData) {
 // Saving again under the same name replaces that template.
 export async function saveAsTemplate(formData) {
   const e = await eventById(str(formData, 'event_id'));
+  await guard('event.edit', e.id);
   const actor = await guard('event.create');
   const name = str(formData, 'template_name').slice(0, 60);
   if (!name) redirect(bk(e, formData, null, { error: 'Please give the template a name.' }));
   const org = await getOrg();
   const settings = await templateFromEvent(db, e);
-  const row = await db.one(
-    `insert into event_templates (org_id, name, settings, created_by) values ($1,$2,$3::jsonb,$4)
-     on conflict (org_id, name) do update set settings = excluded.settings, created_by = excluded.created_by, updated_at = now()
-     returning id, (xmax = 0) as is_new`,
-    [org.id, name, JSON.stringify(settings), actor.id]
-  );
+  // A template belongs to the client of the event it was made from, so another client never sees it or overwrites it.
+  const ev = await db.one('select client_id from events where id = $1', [e.id]);
+  const had = await db.one('select id from event_templates where org_id = $1 and name = $2 and client_id = $3', [org.id, name, ev.client_id]);
+  const row = had
+    ? await db.one(`update event_templates set settings = $2::jsonb, created_by = $3, updated_at = now() where id = $1 returning id`, [had.id, JSON.stringify(settings), actor.id])
+    : await db.one(`insert into event_templates (org_id, name, settings, created_by, client_id) values ($1,$2,$3::jsonb,$4,$5) returning id`, [org.id, name, JSON.stringify(settings), actor.id, ev.client_id]);
+  row.is_new = !had;
   await audit(db, actor.id, 'template.saved', 'event_template', row.id, { name, from_event: e.id });
   redirect(bk(e, formData, null, { notice: row.is_new ? `Saved as the template "${name}". You can start a new event from it on the Events page.` : `The template "${name}" was updated.` }));
 }

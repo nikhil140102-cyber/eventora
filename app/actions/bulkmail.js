@@ -54,7 +54,7 @@ export async function sendBulkEmail(formData) {
 
   if (mode === 'test') {
     const vars = { ...baseVars, name: actor.full_name || 'there', email: actor.email, company: 'Sample Co', status: 'confirmed', password: 'Sample1234', expires: fmt(new Date(Date.now() + TEMP_PASSWORD_HOURS * 3600 * 1000)) };
-    await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test' });
+    await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id });
     redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}. Your own password was not changed. On localhost, open /dev/mailbox to read it.` }));
   }
 
@@ -101,7 +101,7 @@ export async function sendBulkEmail(formData) {
       vars.password = pw;
       vars.expires = fmt(expires);
     }
-    const mailId = await sendEmail({ to: p.email, subject: render(subject, vars), body: render(body, vars), templateKey: 'bulk' });
+    const mailId = await sendEmail({ to: p.email, subject: render(subject, vars), body: render(body, vars), templateKey: 'bulk', eventId: e.id });
     const row = await db.one('select status from email_log where id = $1', [mailId]);
     if (row?.status === 'failed') failed++; else sent++;
   }

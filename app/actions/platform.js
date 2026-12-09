@@ -48,7 +48,7 @@ export async function createTestLogins(formData) {
   const password = String(formData.get('test_password') ?? '');
   const eventId = str(formData, 'event_id');
   if (password.length < 10) back({ error: 'Choose a password of at least 10 characters for the test logins.' });
-  const ev = isUuid(eventId) ? await db.one('select id, title from events where id = $1', [eventId]) : null;
+  const ev = isUuid(eventId) ? await db.one('select id, title, client_id from events where id = $1', [eventId]) : null;
   if (!ev) back({ error: 'Choose the event the registration desk login is for.' });
   const org = await db.one('select id from organizations order by created_at limit 1');
   const roles = Object.fromEntries((await db.rows(`select id, key from roles where key in ('admin','reception')`)).map((r) => [r.key, r.id]));
@@ -65,6 +65,9 @@ export async function createTestLogins(formData) {
       else u = await t.one(`insert into users (email, password_hash, full_name, status, source, must_change_password) values ($1,$2,$3,'active','admin_created',false) returning id`, [email, hash, name]);
       await t.query('delete from memberships where user_id = $1', [u.id]);
       await t.query('insert into memberships (user_id, role_id, org_id, event_id) values ($1,$2,$3,$4)', [u.id, roles[roleKey], org.id, eventScope]);
+      // Test people work inside the event's client, like any other team member.
+      await t.query('delete from client_members where user_id = $1', [u.id]);
+      await t.query('insert into client_members (client_id, user_id, added_by) values ($1,$2,$3)', [ev.client_id, u.id, actor.id]);
     }
     await audit(t, actor.id, 'platform.test_logins', 'event', ev.id, {});
   });

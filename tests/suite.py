@@ -196,7 +196,7 @@ for who in ['photographer@eventora.test', 'attendee@eventora.test']:
     r = c.s.post(B + f'/staff/{DEMO}', files={ck[0]: (None, ''), 'id': (None, rid2), 'return_to': (None, f'/staff/{DEMO}')}, allow_redirects=False)
     check(f'D7 {who.split("@")[0]} cannot check in', 'forbidden' in r.headers.get('location', '') or 'login' in r.headers.get('location', '') or r.status_code in (307, 303) and 'staff' not in r.headers.get('location', ''), r.headers.get('location'))
 a = C(); a.login('admin@eventora.test')
-check('D8 admin sees Users and, since patch 20, Roles & access', a.get('/admin/users').status_code == 200 and a.get('/admin/roles').status_code == 200)
+check('D8 admin sees Users; Roles & access is the Super Admin\'s since patch 24', a.get('/admin/users').status_code == 200 and a.get('/admin/roles').status_code in (302, 303, 307))
 check('D9 admin sees email templates', a.get('/admin/emails').status_code == 200)
 check('D10 admin csv', 'Name,Email' in a.get(f'/admin/events/{DEMO}/export').text)
 check('D11 staff csv blocked', s.get(f'/admin/events/{DEMO}/export').status_code == 403)
@@ -221,15 +221,18 @@ check('E5 admin reactivates', C().login('attendee@eventora.test') == '/portal')
 # owner protection
 op = o.get('/admin/users?q=owner@').text
 oid = re.search(r'/admin/users/([0-9a-f-]{36})', op).group(1); OU = f'/admin/users/{oid}'
-r = a.post(OU, ['id', 'password', 'confirm'], {'password': 'HackedOwner1', 'confirm': 'HackedOwner1'})
+def forge(c, own, match, over):
+    # Since patch 24 the owner's page does not exist for an admin, so send the form from the admin's own page with the owner's id.
+    f = c.find(own, match); payload = {**f[1], **over}
+    return c.s.post(B + own, files={f[0]: (None, ''), **{k: (None, str(v)) for k, v in payload.items()}}, allow_redirects=False)
+r = forge(a, AU, ['id', 'password', 'confirm'], {'id': oid, 'password': 'HackedOwner1', 'confirm': 'HackedOwner1'})
 check('E6 admin cannot set owner password', 'Only an owner' in a.loc(r), a.loc(r))
 check('E7 owner password unchanged', C().login('owner@eventora.test') == '/admin')
-r = a.post(OU, ['full_name', 'email'], {'full_name': 'Pwned'})
+r = forge(a, AU, ['full_name', 'email', 'id'], {'id': oid, 'full_name': 'Pwned'})
 check('E8 admin cannot edit owner', 'Only an owner' in a.loc(r), a.loc(r))
-dis = [f for f in a.forms(OU) if f[1].get('status') == 'disabled'][0]
-r = a.s.post(B + OU, files={dis[0]: (None, ''), **{k: (None, v) for k, v in dis[1].items()}}, allow_redirects=False)
+r = forge(a, AU, ['id', 'status'], {'id': oid, 'status': 'disabled'})
 check('E9 admin cannot deactivate owner', 'Only an owner' in a.loc(r), a.loc(r))
-check('E10 owner page shows lock notice', 'Only an owner can change it' in a.get(OU).text)
+check('E10 the owner\'s page is not shown to an admin', a.get(OU).status_code == 404, a.get(OU).status_code)
 r = a.post(AU, ['user_id', 'role'], {'role': 'admin'})
 check('E11 admin cannot give Admin role', 'Only an owner' in a.loc(r), a.loc(r))
 r = a.post(AU, ['user_id', 'role'], {'role': 'owner'})
@@ -241,9 +244,7 @@ check('E14 admin cannot invite an admin', 'Only an owner' in a.loc(r), a.loc(r))
 ofs = [f for f in o.forms(OU) if set(f[1].keys()) == {'id'} and f[1]['id'] != oid]
 r = a.s.post(B + OU, files={ofs[0][0]: (None, ''), 'id': (None, ofs[0][1]['id'])}, allow_redirects=False) if ofs else None
 check('E15 admin cannot remove owner role', r is not None and 'Only an owner' in a.loc(r), a.loc(r) if r else 'no form')
-ra = a.get('/admin/roles').text.replace('<!-- -->', '')
-tg = lambda n: (re.search(r'<input[^>]*name="%s"[^>]*>' % n, ra) or [''])[0]
-check('E16 an admin changes the team roles but the Admin column is locked for them', a.get('/admin/roles').status_code == 200 and 'disabled' in tg('p__admin__user.manage') and tg('p__photographer__photo.upload') and 'disabled' not in tg('p__photographer__photo.upload'))
+check('E16 an admin cannot change roles (Roles & access is the Super Admin\'s)', a.get('/admin/roles').status_code in (302, 303, 307))
 # staff still locked out
 check('E17 staff cannot open users', s.get('/admin/users').status_code == 307)
 

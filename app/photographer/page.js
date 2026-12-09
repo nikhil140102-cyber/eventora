@@ -4,7 +4,7 @@ import MediaUploader from '@/components/MediaUploader.js';
 import { Alert, PageHead } from '@/components/ui.js';
 import { requireUser } from '@/lib/auth.js';
 import { db } from '@/lib/db.js';
-import { eventScope, userPermissions, can } from '@/lib/permissions.js';
+import { eventScope, userPermissions, can, orgWide } from '@/lib/permissions.js';
 import { fmtDay, fmtTime } from '@/lib/format.js';
 import { ACCEPT, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, SORTS } from '@/lib/media.js';
 import { deleteMedia } from '@/app/actions/media.js';
@@ -28,7 +28,7 @@ export default async function PhotographerPage({ searchParams }) {
     : await db.rows('select id, slug, title, timezone from events where id = any($1::uuid[]) order by starts_at desc nulls last', [scope]);
   const moduleOn = new Set((await db.rows(`select event_id from event_features where feature_key = 'media' and enabled and event_id = any($1::uuid[])`, [assigned.map((x) => x.id)])).map((r) => r.event_id));
   const events = assigned.filter((x) => moduleOn.has(x.id));
-  const canSetup = (await eventScope(user.id, 'event.edit')) === 'all';
+  const canSetup = await orgWide(user.id, 'event.edit');
   // The event filter: one event's slug, or "all" for every event this person can upload to (the default when there are several).
   const picked = events.find((x) => x.slug === sp.event);
   const ev = picked || (events.length === 1 ? events[0] : null);

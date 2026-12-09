@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
 import { guard, str, url } from '@/lib/guard.js';
 import { fromInput, isEmail, isUuid, slugify } from '@/lib/format.js';
-import { getOrg, can } from '@/lib/permissions.js';
+import { getOrg, can, canUseClient, clientFilter, isPlatformUser } from '@/lib/permissions.js';
+import { addClientMember, canManageUser, onlyClientOf } from '@/lib/clients.js';
 import { sendAcceptance, sendGuestLogin, sendRejection } from '@/lib/approval.js';
 import { isGuestOnly, issueGuestAccess, extendGuestAccess } from '@/lib/guestaccess.js';
 import { audit } from '@/lib/audit.js';
@@ -43,12 +44,47 @@ function back(e, formData, params = {}) {
 
 const optNum = (v) => (v === '' || v == null ? null : Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : null);
 
+/* ---------- Clients: which client a new event or team member belongs to ---------- */
+
+// The client chosen on the form. With none chosen: an admin who works for one client uses it, and a Super Admin or Owner uses the
+// Default client. An admin with several clients must choose. Anyone may only pick a client they work for (a Super Admin: any active one).
+async function resolveClient(actor, formData, backTo) {
+  const asked = str(formData, 'client_id');
+  if (asked && !isUuid(asked)) redirect(url(backTo, { error: 'Please choose a client.' }));
+  let id = asked || (await onlyClientOf(actor.id));
+  if (!id && (await isPlatformUser(actor.id))) {
+    const def = await db.one('select id from clients where is_default and status = $1', ['active']);
+    id = def ? def.id : null;
+  }
+  if (!id) redirect(url(backTo, { error: 'Please choose the client.' }));
+  if (!(await canUseClient(actor.id, id))) redirect(url(backTo, { error: 'Please choose one of your clients.' }));
+  return String(id).toLowerCase();
+}
+
+// The client a role is given inside. An event role belongs to the event's client; an organisation-wide role (Photographer, Admin)
+// belongs to the client chosen on the form. The Super Admin role belongs to no client.
+async function clientForRole(actor, role, evId, formData, backTo) {
+  if (role.key === 'super_admin') return null;
+  if (evId) {
+    const ev = await db.one('select client_id from events where id = $1', [evId]);
+    const cid = ev ? String(ev.client_id).toLowerCase() : null;
+    if (!cid || !(await canUseClient(actor.id, cid))) redirect(url(backTo, { error: 'That event was not found.' }));
+    const asked = str(formData, 'client_id');
+    if (asked && asked.toLowerCase() !== cid) redirect(url(backTo, { error: 'That event belongs to a different client.' }));
+    return cid;
+  }
+  return resolveClient(actor, formData, backTo);
+}
+
+const NOT_YOURS = 'That email address cannot be added here. If the person should work for your client, ask your Super Admin.';
+
 /* ---------- Events ---------- */
 
 export async function createEvent(formData) {
   const user = await guard('event.create');
   const title = str(formData, 'title');
   if (!title) redirect(url('/admin/events', { error: 'Please enter an event title.' }));
+  const clientId = await resolveClient(user, formData, '/admin/events');
   const org = await getOrg();
   const slug = await uniqueSlug(db, org.id, title, slugify);
   const kind = KINDS.some((k) => k.key === str(formData, 'kind')) ? str(formData, 'kind') : 'mice';
@@ -60,7 +96,7 @@ export async function createEvent(formData) {
   const templateId = str(formData, 'template_id');
   if (templateId) {
     if (!isUuid(templateId)) redirect(url('/admin/events', { error: 'That template was not found.' }));
-    const row = await db.one('select settings from event_templates where id = $1 and org_id = $2', [templateId, org.id]);
+    const row = await db.one('select settings from event_templates where id = $1 and org_id = $2 and (client_id is null or client_id = $3)', [templateId, org.id, clientId]);
     if (!row) redirect(url('/admin/events', { error: 'That template was not found.' }));
     template = cleanSettings(row.settings);
   }
@@ -84,16 +120,16 @@ export async function createEvent(formData) {
   const chosen = sent ? FEATURE_KEYS.filter((k) => formData.get(`f_${k}`) === 'on') : presetFor(kind);
   const id = await db.tx(async (t) => {
     const row = await t.one(
-      `insert into events (org_id, slug, title, description, venue, format, online_url, starts_at, ends_at, status, capacity, kind, kind_other, agenda, approval_required)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,true) returning id`,
-      [org.id, slug, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, optNum(str(formData, 'capacity')), kind, kindOther, String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000)]
+      `insert into events (org_id, slug, title, description, venue, format, online_url, starts_at, ends_at, status, capacity, kind, kind_other, agenda, approval_required, client_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,true,$14) returning id`,
+      [org.id, slug, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, optNum(str(formData, 'capacity')), kind, kindOther, String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000), clientId]
     );
     if (template) await applyTemplate(t, row.id, { ...template, features: template.features }, startsAt);
     else {
       await seedStandardPlan(t, row.id);
       await writeFeatures(t, row.id, chosen);
     }
-    await audit(t, user.id, 'event.created', 'event', row.id, { slug, format: where.format, template: templateId || null });
+    await audit(t, user.id, 'event.created', 'event', row.id, { slug, format: where.format, template: templateId || null, client_id: clientId });
     return row.id;
   });
   redirect(url(`/admin/events/${slug}/setup`, { notice: template ? 'Event created as a draft from your template.' : 'Event created as a draft. The modules you ticked are on; switch any of them on or off below.' }));
@@ -112,8 +148,8 @@ export async function duplicateEvent(formData) {
   const slug = await uniqueSlug(db, org.id, title, slugify);
   const id = await db.tx(async (t) => {
     const row = await t.one(
-      `insert into events (org_id, slug, title, description, venue, timezone, format, online_url, starts_at, ends_at, status, guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url)
-       select org_id, $2, $3, description, venue, timezone, format, online_url, starts_at, ends_at, 'draft', guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url
+      `insert into events (org_id, slug, title, description, venue, timezone, format, online_url, starts_at, ends_at, status, guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url, client_id)
+       select org_id, $2, $3, description, venue, timezone, format, online_url, starts_at, ends_at, 'draft', guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url, client_id
        from events where id = $1 returning id`,
       [src.id, slug, title]
     );
@@ -159,7 +195,11 @@ export async function deleteTemplate(formData) {
   const id = str(formData, 'id');
   const org = await getOrg();
   if (isUuid(id)) {
-    const gone = await db.one('delete from event_templates where id = $1 and org_id = $2 returning name', [id, org.id]);
+    // An admin may only delete their own client's templates; the shared ones (no client) are the Super Admin's.
+    const gone = await db.one(
+      'delete from event_templates where id = $1 and org_id = $2 and ($3::uuid[] is null or client_id = any($3::uuid[])) returning name',
+      [id, org.id, await clientFilter(user.id)]
+    );
     if (gone) await audit(db, user.id, 'template.deleted', 'event_template', id, { name: gone.name });
   }
   redirect(url('/admin/events', { notice: 'Template deleted. Events made from it are not affected.' }));
@@ -619,6 +659,7 @@ export async function deleteFeedbackQuestion(formData) {
 
 export async function saveTemplate(formData) {
   const user = await guard('email.template');
+  if (!(await isPlatformUser(user.id))) redirect('/forbidden'); // the wording of the emails is shared by every client
   const key = str(formData, 'key');
   const subject = str(formData, 'subject');
   const body = String(formData.get('body') ?? '').trim();
@@ -632,6 +673,7 @@ export async function saveTemplate(formData) {
 // Sends a short test email to the person pressing the button, and says plainly whether it really went out.
 export async function sendTestEmail() {
   const user = await guard('email.template');
+  if (!(await isPlatformUser(user.id))) redirect('/forbidden');
   if (!process.env.SMTP_URL) {
     redirect(url('/admin/emails', { error: 'Email sending is not switched on yet: SMTP_URL is not set on the server, so emails are only saved in the list below.' }));
   }
@@ -664,6 +706,8 @@ async function guardTarget(actor, targetId, backTo) {
   const actorSuper = await isSuperUser(actor.id);
   if (!actorSuper && (await isSuperUser(targetId))) redirect(url(backTo, { error: 'Only a Super Admin can change a Super Admin account.' }));
   if (!actorSuper && (await isOwnerUser(targetId)) && !(await isOwnerUser(actor.id))) redirect(url(backTo, { error: 'Only an owner can change an owner account.' }));
+  // An admin only manages people who belong to their own client(s). Someone connected to another client can only be changed by a Super Admin.
+  if (!(await canManageUser(actor.id, targetId))) redirect(url(backTo, { error: 'You can only manage people who work for your own client.' }));
 }
 async function guardRoleKey(actor, roleKey, backTo) {
   const actorSuper = await isSuperUser(actor.id);
@@ -688,9 +732,13 @@ export async function inviteUser(formData) {
   }
   const chosen = formData.get('password') ? String(formData.get('password')) : '';
   if (chosen && chosen.length < 8) redirect(usersBack(formData, { error: 'The password must be at least 8 characters.' }));
+  const clientId = await clientForRole(actor, role, evId, formData, usersBack(formData).split('?')[0]);
   const org = await getOrg();
   let user = await db.one('select id, email, full_name from users where lower(email) = $1', [email]);
   const isNew = !user;
+  // An existing account that also belongs to another client cannot be pulled into this one by a client admin.
+  if (user && !(await canManageUser(actor.id, user.id))) redirect(usersBack(formData, { error: NOT_YOURS }));
+  if (user) await guardTarget(actor, user.id, usersBack(formData).split('?')[0]);
   if (!user) {
     user = await db.one(
       `insert into users (email, password_hash, full_name, status, source, must_change_password)
@@ -702,11 +750,12 @@ export async function inviteUser(formData) {
     `insert into memberships (user_id, role_id, org_id, event_id, granted_by) values ($1,$2,$3,$4,$5) on conflict do nothing`,
     [user.id, role.id, org.id, evId, actor.id]
   );
+  if (clientId) await addClientMember(db, clientId, user.id, actor.id);
   if (isNew && chosen) {
     await setChosenPassword(user.id, chosen);
     await sendTemplate('user_invite_set', user.email, { name: user.full_name || user.email, email: user.email, role: role.name, login_url: `${appUrl()}/login` });
   } else if (isNew) await issueTemporaryLogin(user, 'user_invite', { role: role.name });
-  await audit(db, actor.id, 'user.invited', 'user', user.id, { role: role.key, role_name: role.name, event_id: evId, new_account: isNew });
+  await audit(db, actor.id, 'user.invited', 'user', user.id, { role: role.key, role_name: role.name, event_id: evId, new_account: isNew, client_id: clientId });
   redirect(usersBack(formData, { notice: isNew ? `${email} now has the ${role.name} role. ${chosen ? 'The password you set is active.' : 'A temporary login was emailed.'}` : `${email} now also has the ${role.name} role.` }));
 }
 
@@ -744,9 +793,11 @@ export async function addMembership(formData) {
     if (!isUuid(eventId)) redirect(back_({ error: `The ${role.name} role is for one event. Please choose the event.` }));
     evId = eventId;
   }
+  const clientId = await clientForRole(actor, role, evId, formData, `/admin/users/${userId}`);
   const org = await getOrg();
   await db.query(`insert into memberships (user_id, role_id, org_id, event_id, granted_by) values ($1,$2,$3,$4,$5) on conflict do nothing`, [userId, role.id, org.id, evId, actor.id]);
-  await audit(db, actor.id, 'membership.added', 'user', userId, { role: role.key, role_name: role.name, event_id: evId });
+  if (clientId) await addClientMember(db, clientId, userId, actor.id);
+  await audit(db, actor.id, 'membership.added', 'user', userId, { role: role.key, role_name: role.name, event_id: evId, client_id: clientId });
   redirect(back_({ notice: `${role.name} role added.` }));
 }
 
@@ -816,6 +867,7 @@ export async function resendUserLogin(formData) {
 
 export async function saveRolePermissions(formData) {
   const actor = await guard('role.manage');
+  if (!(await isPlatformUser(actor.id))) redirect('/forbidden'); // roles are shared by every client
   // A Super Admin or an owner may change every role. An Admin may change the team roles (Registration desk, Photographer, Intern, Guest)
   // but not the Admin role itself, so the client's admins cannot lock themselves out.
   const top = (await isSuperUser(actor.id)) || (await isOwnerUser(actor.id));
@@ -843,6 +895,7 @@ export async function saveRolePermissions(formData) {
 
 export async function createRole(formData) {
   const actor = await guard('role.manage');
+  if (!(await isPlatformUser(actor.id))) redirect('/forbidden'); // roles are shared by every client
   const name = str(formData, 'name');
   const scope = str(formData, 'scope');
   const key = slugify(name).replace(/-/g, '_');
@@ -856,6 +909,7 @@ export async function createRole(formData) {
 
 export async function deleteRole(formData) {
   const actor = await guard('role.manage');
+  if (!(await isPlatformUser(actor.id))) redirect('/forbidden'); // roles are shared by every client
   const key = str(formData, 'key');
   if (SYSTEM_ROLES.includes(key)) redirect(url('/admin/roles', { error: 'The built-in roles cannot be deleted.' }));
   const role = await db.one('select id, name from roles where key = $1', [key]);

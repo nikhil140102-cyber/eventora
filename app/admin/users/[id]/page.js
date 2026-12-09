@@ -7,7 +7,8 @@ import { guard } from '@/lib/guard.js';
 import { db } from '@/lib/db.js';
 import { VISIBLE_ROLES } from '@/lib/catalog.js';
 import { fmt, isUuid } from '@/lib/format.js';
-import { userRoles } from '@/lib/permissions.js';
+import { clientChoices, clientFilter, userRoles } from '@/lib/permissions.js';
+import { canManageUser } from '@/lib/clients.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,14 +19,19 @@ export default async function UserDetail({ params, searchParams }) {
   if (!isUuid(id)) notFound();
   const u = await db.one('select * from users where id = $1', [id]);
   if (!u) notFound();
+  // An admin can only open people who belong to their own client(s); anyone else looks like a page that does not exist.
+  if (!(await canManageUser(me.id, id))) notFound();
+  const scope = await clientFilter(me.id);
+  const clients = await clientChoices(me.id);
   const myRoles = await userRoles(me.id);
   const iAmSuper = myRoles.some((r) => r.key === 'super_admin');
   const iAmOwner = iAmSuper || myRoles.some((r) => r.key === 'owner');
-  const [memberships, roles, events, regs] = await Promise.all([
+  const [memberships, roles, events, regs, workClients] = await Promise.all([
     userRoles(id),
     db.rows('select * from roles order by name'),
-    db.rows('select id, title from events order by starts_at nulls last'),
-    db.rows(`select r.status, e.title, e.slug from registrations r join events e on e.id = r.event_id where r.user_id = $1 order by r.created_at desc`, [id]),
+    db.rows('select id, title from events where ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [scope]),
+    db.rows(`select r.status, e.title, e.slug from registrations r join events e on e.id = r.event_id where r.user_id = $1 and ($2::uuid[] is null or e.client_id = any($2::uuid[])) order by r.created_at desc`, [id, scope]),
+    db.rows(`select c.name from client_members cm join clients c on c.id = cm.client_id where cm.user_id = $1 and ($2::uuid[] is null or c.id = any($2::uuid[])) order by c.name`, [id, scope]),
   ]);
 
   const targetSuper = memberships.some((m) => m.key === 'super_admin');
@@ -33,7 +39,7 @@ export default async function UserDetail({ params, searchParams }) {
   const roleChoices = roles.filter((r) => VISIBLE_ROLES.includes(r.key) && (iAmOwner || r.key !== 'admin') && (iAmSuper || r.key !== 'super_admin'));
   return (
     <Dash active="users">
-      <PageHead crumb={<><Link href="/admin/users">Users</Link> / {u.full_name || u.email}</>} title={<>{u.full_name || u.email} <Badge>{u.status}</Badge></>} sub={`Last login: ${u.last_login_at ? fmt(u.last_login_at) : 'never'} · Source: ${u.source.replace('_', ' ')}`} />
+      <PageHead crumb={<><Link href="/admin/users">Users</Link> / {u.full_name || u.email}</>} title={<>{u.full_name || u.email} <Badge>{u.status}</Badge></>} sub={`Last login: ${u.last_login_at ? fmt(u.last_login_at) : 'never'} · Source: ${u.source.replace('_', ' ')}${workClients.length ? ` · Client: ${workClients.map((c) => c.name).join(', ')}` : ''}`} />
       <Alert error={sp.error} notice={sp.notice} />
       {locked ? <p className="alert info">{targetSuper && !iAmSuper ? 'This is a Super Admin account. Only a Super Admin can change it.' : 'This is an owner account. Only an owner can change it.'}</p> : null}
 
@@ -87,6 +93,8 @@ export default async function UserDetail({ params, searchParams }) {
             <div className="form-grid">
               <div><label htmlFor="m_role">Add a role</label><select id="m_role" name="role">{roleChoices.map((r) => <option key={r.id} value={r.key}>{r.name} ({r.scope === 'event' ? 'one event' : 'organisation'})</option>)}</select></div>
               <div><label htmlFor="m_event">Event (one-event roles)</label><select id="m_event" name="event_id" defaultValue=""><option value="">–</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>
+              {clients.length > 1 ? <div><label htmlFor="m_client">Client (organisation roles)</label><select id="m_client" name="client_id" defaultValue={clients.find((c) => c.is_default)?.id || ''}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                : clients.length === 1 ? <input type="hidden" name="client_id" value={clients[0].id} /> : null}
             </div>
             <button className="small">Add role</button>
           </form>

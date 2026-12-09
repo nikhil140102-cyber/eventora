@@ -4,7 +4,7 @@ import MobileNav from '@/components/MobileNav.js';
 import SideToggle from '@/components/SideToggle.js';
 import ThemeToggle from '@/components/ThemeToggle.js';
 import { requireUser } from '@/lib/auth.js';
-import { eventScope, userPermissions, userRoles } from '@/lib/permissions.js';
+import { clientFilter, eventScope, isPlatformUser, orgWide, userPermissions, userRoles } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { logout } from '@/app/actions/auth.js';
 
@@ -23,8 +23,7 @@ function Item({ href, icon, label, active, id, badge, sub }) {
 // A guest inside an event passes `portalNav` (the event card and tabs, drawn into the sidebar), `crumb` (the trail in the top bar) and `topExtra` (the help desk button).
 export default async function Dash({ active, children, portalNav, crumb, topExtra }) {
   const user = await requireUser();
-  const [perms, roles, adminScope] = await Promise.all([userPermissions(user.id), userRoles(user.id), eventScope(user.id, 'event.edit')]);
-  const isAdmin = adminScope === 'all';
+  const [perms, roles, isAdmin, platform, myClients] = await Promise.all([userPermissions(user.id), userRoles(user.id), orgWide(user.id, 'event.edit'), isPlatformUser(user.id), clientFilter(user.id)]);
   const staffScope = await eventScope(user.id, 'dashboard.view');
   const isStaff = !isAdmin && (staffScope === 'all' || staffScope.length > 0);
   const isAttendee = !isAdmin && !isStaff && perms.has('portal.view');
@@ -37,7 +36,8 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
   const isReception = receptionScope === 'all' || receptionScope.length > 0;
 
   let events = [];
-  if (isAdmin) events = await db.rows('select slug, title, status from events order by starts_at nulls last');
+  // An admin sees the events of their own client(s) only; a Super Admin sees every client's.
+  if (isAdmin) events = await db.rows('select slug, title, status from events where ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [myClients]);
   else if (isStaff)
     events =
       staffScope === 'all'
@@ -59,6 +59,8 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
       ? await db.rows('select slug, title, status from events order by starts_at nulls last')
       : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [clientScope]);
 
+  const clientNames = !platform && myClients && myClients.length ? (await db.rows('select name from clients where id = any($1::uuid[]) order by lower(name)', [myClients])).map((c) => c.name) : [];
+  const clientLabel = clientNames.length > 2 ? `${clientNames.slice(0, 2).join(', ')} +${clientNames.length - 2}` : clientNames.join(', ');
   const roleName = roles.length ? [...new Set(roles.map((r) => r.name))].join(', ') : 'Member';
   const initials = (user.full_name || user.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -73,6 +75,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
           <SideToggle />
         </div>
 
+        {clientLabel ? <div className="client-chip" title="You see only this client's events, team and guests">{clientLabel}</div> : null}
         {isAdmin ? (
           <>
             <div className="sec">Run</div>
@@ -119,7 +122,8 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
           </>
         ) : null}
 
-        {isAdmin && (perms.has('email.view') || perms.has('user.manage') || perms.has('role.manage') || perms.has('audit.view') || perms.has('platform.manage')) ? <div className="sec">Manage</div> : null}
+        {isAdmin && (perms.has('email.view') || perms.has('user.manage') || perms.has('role.manage') || perms.has('audit.view') || perms.has('platform.manage') || platform) ? <div className="sec">Manage</div> : null}
+        {isAdmin && platform ? <Item href="/admin/clients" icon="◫" label="Clients" id="clients" active={cur} /> : null}
         {isAdmin && perms.has('email.view') ? <Item href="/admin/emails" icon="✉" label="Emails" id="emails" active={cur} /> : null}
         {isAdmin && perms.has('user.manage') ? <Item href="/admin/users" icon="☻" label="Users" id="users" active={cur} /> : null}
         {isAdmin && perms.has('role.manage') ? <Item href="/admin/roles" icon="⚿" label="Roles & access" id="roles" active={cur} /> : null}

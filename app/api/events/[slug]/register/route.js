@@ -68,7 +68,7 @@ export async function POST(request, { params }) {
       date: event.starts_at ? fmt(event.starts_at, event.timezone) : 'To be announced',
       venue: whereText(event, 'To be announced'),
       join_link: joinLink(event),
-    });
+    }, { eventId: event.id });
   }
   return json({ ok: true, status, new_account: r.isNew });
 }

@@ -1444,3 +1444,7 @@ html[data-theme="dark"] .hm-filters a.on { background: #fff; color: #14122b; bor
 .profile-facts { margin: 0; padding-top: .9rem; border-top: 1px solid var(--line); display: grid; gap: .55rem; text-align: left; font-size: .9rem; }
 .profile-facts > div { display: flex; justify-content: space-between; gap: .8rem; } .profile-facts dt { color: var(--muted); } .profile-facts dd { margin: 0; font-weight: 600; text-align: right; }
 @media (max-width: 860px) { .profile-grid { grid-template-columns: 1fr; } }
+
+/* Clients: the name of the client an admin works for, shown at the top of the sidebar. */
+.client-chip { margin: 10px 10px 0; padding: 7px 10px; border-radius: 10px; background: var(--accent2); color: var(--accent-d, #4338ca); font-size: 12px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.client-chip::before { content: '◫  '; opacity: .8; }
