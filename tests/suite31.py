@@ -2,7 +2,7 @@ import sys, re, os, json; sys.path.insert(0,'.')
 from lib import *
 from io import BytesIO
 from PIL import Image, ImageDraw
-# Patch 26: the registration desk is shown only the FACE cut out of a guest's ID (never the original, never the other details), and the new
+# Patch 26: the registration desk is never shown the ID as uploaded (patch 28: it gets the card blurred beyond reading with only the face and name sharp), and the new
 # Hotel reception role opens the documents exactly as uploaded. Hotel reception can be given to one event, to several events, or to a whole client.
 # Needs the dev server on port 3000 (run.sh starts it). Uses the web pages and forms only, the way a person would.
 P=F=0
@@ -17,6 +17,7 @@ PW='Client@12345'
 # a drawn ID: a face, a printed name strip, and a red band standing for the ID number that must never reach the desk
 im=Image.new('RGB',(400,260),'#f4efe2'); dr=ImageDraw.Draw(im)
 dr.ellipse([40,60,140,160],fill='#e0b48c'); dr.rectangle([160,70,360,90],fill='#333'); dr.rectangle([40,200,360,235],fill='#ff0000')
+for bx in range(180,360,5): dr.rectangle([bx,110,bx+1+(bx//5)%3,190],fill='#000')  # a bar code: fine black lines that must be unreadable at the desk
 bio=BytesIO(); im.save(bio,'PNG'); png=bio.getvalue()
 pdf=b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
 FACE={'x':0.07,'y':0.18,'w':0.31,'h':0.5}; NAME={'x':0.4,'y':0.25,'w':0.5,'h':0.1}
@@ -137,6 +138,42 @@ T('the desk still cannot get the original', desk.get('/documents/'+DOC['acc1']).
 T('an event the desk person is not on gives nothing', desk.get('/documents/'+DOC['acc2']+'/desk?part=face').status_code==403 and desk.get('/documents/'+DOC['zet1']+'/desk?part=face').status_code==403)
 T('a made-up part is refused', desk.get('/documents/'+DOC['acc1']+'/desk?part=original').status_code==400)
 
+# ---- 5b. Patch 28: the whole card, blurred beyond reading, with only the face and the printed name sharp
+import numpy as np
+cd_=desk.get('/documents/'+DOC['acc1']+'/desk?part=card')
+cim=None
+try: cim=Image.open(BytesIO(cd_.content)); cim.load()
+except Exception: pass
+T('the desk gets the card as a JPEG the size of the original', cd_.status_code==200 and cd_.headers.get('content-type')=='image/jpeg' and cim is not None and cim.size==(400,260), (cd_.status_code,cim.size if cim else None))
+T('it is not the original file and not the plain face', cd_.content!=png and cd_.content!=fc.content)
+T('the card carries no metadata and is not cached', cim is not None and not cim.info.get('exif') and 'no-store' in cd_.headers.get('cache-control','') and 'private' in cd_.headers.get('cache-control',''))
+T('no part at all gives the card too', desk.get('/documents/'+DOC['acc1']+'/desk').content==cd_.content)
+orig=np.asarray(Image.open(BytesIO(png)).convert('RGB')).astype(int); card=np.asarray(cim.convert('RGB')).astype(int) if cim else None
+def box_px(b,W=400,H=260): return int(b['x']*W),int(b['y']*H),int((b['x']+b['w'])*W),int((b['y']+b['h'])*H)
+def inner(b,m=8):
+    x0,y0,x1,y1=box_px(b); return x0+m,y0+m,x1-m,y1-m
+def diff(a,b,r): x0,y0,x1,y1=r; return float(np.abs(a[y0:y1,x0:x1]-b[y0:y1,x0:x1]).mean())
+if card is not None:
+    T('the face area is sharp: it matches the original', diff(orig,card,inner(FACE))<10, diff(orig,card,inner(FACE)))
+    T('the printed name area is sharp too', diff(orig,card,inner(NAME,4))<12, diff(orig,card,inner(NAME,4)))
+    def worst_edge(a,r):
+        x0,y0,x1,y1=r; g=a[y0:y1,x0:x1].mean(axis=2); return float(max(np.abs(np.diff(g,axis=0)).max(),np.abs(np.diff(g,axis=1)).max()))
+    band=(40,190,360,245); bars=(185,100,355,200)
+    T('in the original the ID-number band and the bar code have hard edges (the test is meaningful)', worst_edge(orig,band)>80 and worst_edge(orig,bars)>150, (worst_edge(orig,band),worst_edge(orig,bars)))
+    T('on the card the ID-number band has no hard edge left', worst_edge(card,band)<25, worst_edge(card,band))
+    T('on the card the bar code cannot be seen: no line is left', worst_edge(card,bars)<25, worst_edge(card,bars))
+    T('the bar code area is a smooth wash, not lines', float(card[110:190,200:340].mean(axis=2).std())<40 and float(orig[110:190,200:340].mean(axis=2).std())>60)
+    # whatever is outside the two clear boxes is far from the original: a sharp copy of the whole card would match, a blurred one does not
+    mask=np.ones(orig.shape[:2],bool)
+    for b in (FACE,NAME):
+        x0,y0,x1,y1=box_px(b); mask[max(0,y0-6):y1+6,max(0,x0-6):x1+6]=False
+    T('outside the clear boxes the card is no longer the original picture', float(np.abs(orig-card)[mask].mean())>6, float(np.abs(orig-card)[mask].mean()))
+T('a person without the permission gets no card', blocked(C().get('/documents/'+DOC['acc1']+'/desk?part=card')) and h_zorg.get('/documents/'+DOC['acc1']+'/desk?part=card').status_code==403)
+T('an event the desk person is not on gives no card', desk.get('/documents/'+DOC['acc2']+'/desk?part=card').status_code==403 and desk.get('/documents/'+DOC['zet1']+'/desk?part=card').status_code==403)
+T('Hotel reception can preview the card (and the desk cannot get the original from it)', h_org.get('/documents/'+DOC['acc1']+'/desk?part=card').status_code==200 and desk.get('/documents/'+DOC['acc1']).status_code==403)
+mp=clean(h_org.get('/documents/'+DOC['acc1']+'/mark').text)
+T('the marking page shows the blurred card as the desk sees it', 'part=card' in mp and 'blurred' in mp.lower(), '')
+
 # the desk scans a pass: the answer carries the face view, never a link to the original
 g1=GUEST['acc1']
 dpg=desk.get('/reception/'+EV['acc1']['slug']); T('the desk person opens the desk page', dpg.status_code==200, dpg.status_code)
@@ -227,7 +264,7 @@ dt=clean(acc.get(EV['acc1']['path']+'/documents').text)
 T('the Documents tab explains who sees what', 'Hotel reception' in dt and 'never sees the document' in dt)
 au=clean(sa.get('/admin/audit?area=registrations').text)+clean(sa.get('/admin/audit').text)
 T('the log records Hotel reception opening an original', 'Hotel reception opened a guest ID document as uploaded' in au, re.findall(r'Hotel reception opened[^<]{0,40}',au)[:1])
-T('the log records the desk being shown the face only', 'Showed the registration desk the face from a guest ID (nothing else of the document)' in au)
+T('the log records the desk being shown the blurred card', 'Showed the registration desk a guest ID card, blurred, with only the photo and the name clear' in au, re.findall(r'Showed[^<]{0,100}',au)[:1])
 T('the log records marking', 'Marked the face' in au and 'for the registration desk' in au, re.findall(r'Marked[^<]{0,80}',au)[:2])
 T('the log shows Hotel reception as the role', 'Hotel reception' in au)
 

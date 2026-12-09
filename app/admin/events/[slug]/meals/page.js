@@ -7,22 +7,24 @@ import { db } from '@/lib/db.js';
 import { toInput } from '@/lib/format.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { DIET_LABEL } from '@/lib/formfields.js';
+import FilterBar from '@/components/FilterBar.js';
+import { MEAL_TYPES, mealActive, mealItems, mealQuery, readMealFilter } from '@/lib/exports.js';
 
 export const dynamic = 'force-dynamic';
-const MEAL_TYPES = ['Breakfast', 'Lunch', 'High tea', 'Cocktails', 'Dinner', 'Snacks', 'Other'];
 
 export default async function MealsTab({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const { event: e } = await loadAdminEvent(slug, 'itinerary.manage');
-  const [meals, people] = await Promise.all([
-    db.rows(
-      `select m.*, g.full_name as guest_name, g.email as guest_email, g.side as guest_side from event_meals m left join guests g on g.id = m.guest_id
-        where m.event_id = $1 order by m.day_no, m.starts_at nulls last, m.position`,
-      [e.id]
-    ),
+  const f = readMealFilter(sp);
+  const filtered = mealActive(f);
+  const [meals, [tally], dayRows, people] = await Promise.all([
+    mealItems(e, f),
+    db.rows('select count(*)::int as n, count(distinct day_no)::int as days, coalesce(sum(expected), 0)::int as plates from event_meals where event_id = $1', [e.id]),
+    db.rows('select distinct day_no from event_meals where event_id = $1 order by day_no', [e.id]),
     eventPeople(e.id),
   ]);
+  const base = `/admin/events/${e.slug}`;
   // Who a meal is for: the whole event, or one guest or host. A person who is no longer on the attending list is still shown for the meals already made for them.
   const forSelect = (id, m) => {
     const known = !m?.guest_id || people.some((p) => p.id === m.guest_id);
@@ -34,8 +36,8 @@ export default async function MealsTab({ params, searchParams }) {
       </select>
     );
   };
-  const days = new Set(meals.map((m) => m.day_no)).size;
-  const total = meals.reduce((n, m) => n + (m.expected || 0), 0);
+  const days = tally.days;
+  const total = tally.plates;
   const guests = await db.rows(`select full_name, diet, food_notes from guests where event_id = $1 order by lower(full_name)`, [e.id]);
   const veg = guests.filter((g) => g.diet === 'veg').length;
   const nonveg = guests.filter((g) => g.diet === 'nonveg').length;
@@ -46,7 +48,7 @@ export default async function MealsTab({ params, searchParams }) {
   return (
     <EventFrame event={e} tab="meals" sp={sp}>
       <div className="grid stats">
-        <Stat label="Meals planned" value={meals.length} />
+        <Stat label="Meals planned" value={tally.n} />
         <Stat label="Days covered" value={days} />
         <Stat label="Plates expected" value={total || '–'} note={total ? 'across all meals' : 'add expected numbers'} />
       </div>
@@ -72,6 +74,26 @@ export default async function MealsTab({ params, searchParams }) {
       </div>
       <div className="card tight">
         <div className="toolbar"><b>Meals</b><span className="muted small">One row per meal. A meal is for everyone or for one guest or host; guests see their own meals and the ones for everyone, with the time, the place and the menu, in their portal.</span></div>
+        <FilterBar
+          idp="ml" active={filtered} clearHref={`${base}/meals`}
+          checks={{ label: 'Meals', name: 'meal', options: MEAL_TYPES.map((t) => ({ value: t })), selected: f.meals }}
+          fields={[
+            { kind: 'select', name: 'day', label: 'Day', value: f.day, options: [{ value: '', label: 'Any day' }, ...dayRows.map((d) => ({ value: String(d.day_no), label: `Day ${d.day_no}` })), ...(f.day && !dayRows.some((d) => String(d.day_no) === f.day) ? [{ value: f.day, label: `Day ${f.day}` }] : [])] },
+            { kind: 'date', name: 'from', label: 'From', value: f.from },
+            { kind: 'date', name: 'to', label: 'to', value: f.to },
+            { kind: 'select', name: 'for', label: 'For', value: f.forWho, options: [{ value: '', label: 'Anyone' }, { value: 'everyone', label: 'Everyone (meals for the whole event)' }, { value: 'guests', label: 'One guest or host (individual meals)' }] },
+            { kind: 'text', name: 'q', label: 'Search by guest or host name', value: f.q, placeholder: 'Guest or host name' },
+          ]}
+          pickLabel="Quick pick for the caterer:"
+          picks={dayRows.slice(0, 8).map((d) => ({ label: `Day ${d.day_no}`, href: `${base}/meals?${mealQuery({ ...f, day: String(d.day_no) })}` }))}
+          count={filtered ? `${meals.length} of ${tally.n} ${tally.n === 1 ? 'meal' : 'meals'}` : `${meals.length} ${meals.length === 1 ? 'meal' : 'meals'}`}
+          downloads={[
+            { label: 'Download Excel', href: `${base}/itinerary-export?${mealQuery(f, { section: 'meals', format: 'xlsx' })}`, primary: true },
+            { label: 'Download CSV', href: `${base}/itinerary-export?${mealQuery(f, { section: 'meals', format: 'csv' })}` },
+            { label: 'Full itinerary (Excel)', href: `${base}/itinerary-export?section=all&format=xlsx` },
+          ]}
+          note="The file holds exactly the meals listed below, with the filters above. Meals with no time are left out when you pick dates. The Excel file also has a Food preferences sheet for the caterer: what each guest eats and any allergy."
+        />
         <table className="tbl-pad fit-c sticky-first wide-tbl">
           <thead><tr><th>Day</th><th>Meal</th><th>For</th><th>Time</th><th>Place</th><th>Menu</th><th>Dietary notes</th><th>Expected</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
@@ -96,7 +118,7 @@ export default async function MealsTab({ params, searchParams }) {
             })}
           </tbody>
         </table>
-        {meals.length === 0 ? <div className="empty">No meals yet. Add the first one below.</div> : null}
+        {meals.length === 0 ? <div className="empty">{filtered ? 'No meals match these filters. Change them or press Clear filters.' : 'No meals yet. Add the first one below.'}</div> : null}
       </div>
       <form action={M.addMeal} className="card">
         <h2>Add a meal</h2>

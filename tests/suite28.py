@@ -190,7 +190,7 @@ rc=C(); rc.login('reception@eventora.test')
 pg=rc.get(RP).text
 SID=action_id(pg,'scan'); CID=action_id(pg,'confirm')
 T('the desk page hands out the scan and confirm actions', SID and CID and SID!=CID, (SID,CID))
-T('the desk page explains that only the face is shown', 'nothing else of the ID' in clean(pg), re.findall(r'When the guest has uploaded[^<]{0,120}',clean(pg)))
+T('the desk page explains that the ID is shown blurred, photo and name clear', 'blurred, with only the photo and the name clear' in clean(pg), re.findall(r'When the guest has uploaded[^<]{0,160}',clean(pg)))
 def scan(c,g,slug=SLUG,path=RP): return call_action(c,path,SID,[slug,pass_code(g)])
 def conf(c,g,decision,slug=SLUG,path=RP): return call_action(c,path,CID,[slug,g,decision])
 
@@ -214,6 +214,7 @@ T('nothing of the red ID-number band is in the face picture', red==0, red)
 T('the cut-out carries no metadata', im is not None and not im.info.get('exif') and not im.info.get('icc_profile'))
 T('the face picture is not cached', 'no-store' in d.headers.get('cache-control','') and 'private' in d.headers.get('cache-control',''), dict(d.headers))
 T('no name strip yet', rc.get('/documents/'+doc_img+'/desk?part=name').status_code==404)
+T('the desk gets the blurred card', (lambda c: c.status_code==200 and c.headers.get('content-type')=='image/jpeg')(rc.get('/documents/'+doc_img+'/desk?part=card')))
 T('a made-up part is refused', rc.get('/documents/'+doc_img+'/desk?part=all').status_code in (400,404))
 o=sa.get('/documents/'+doc_img); T('the event team opens the original', o.status_code==200 and o.content[:4]==b'\x89PNG' and 'no-store' in o.headers.get('cache-control',''), o.status_code)
 T('the original may only be framed by our own pages', o.headers.get('x-frame-options')=='SAMEORIGIN' and "frame-ancestors 'self'" in o.headers.get('content-security-policy',''), dict(o.headers))
@@ -285,14 +286,14 @@ au=clean(sa.get('/admin/audit?area=registrations').text)
 T('the log records the face match with the guest name', 'Matched the face of' in au and 'and checked them in' in au, re.findall(r'Matched[^<]{0,120}',au)[:2])
 T('the log records the mismatch', 'does not match their ID picture (not checked in)' in au)
 T('the log records a check-in without ID', 'without an ID picture' in au and 'no ID on file' in au)
-T('the log records that the desk was shown the face only', 'Showed the registration desk the face from a guest ID' in au, re.findall(r'Showed[^<]{0,120}',au)[:1])
+T('the log records that the desk was shown the blurred card', 'Showed the registration desk a guest ID card, blurred, with only the photo and the name clear' in au, re.findall(r'Showed[^<]{0,120}',au)[:1])
 T('the log shows Registration desk as the person', 'Registration desk' in au)
 # the Admin reads those entries too
 T('the Admin reads them as well', 'Matched the face of' in clean(ad.get('/admin/audit?area=registrations').text))
 
 # ---- turning the permission off: scan checks in straight away
 rolesf=[x for x in sa.forms('/admin/roles') if 'p__reception__reception.id_check' in x[1]]
-T('Roles & access lists the new permission for the Registration desk', len(rolesf)==1 and 'see the face cut out of the guest' in clean(sa.get('/admin/roles').text).replace("\\'","'").replace('&#x27;',"'"))
+T('Roles & access lists the new permission for the Registration desk', len(rolesf)==1 and 'blurred, with only the photo and name clear' in clean(sa.get('/admin/roles').text).replace("\\'","'").replace('&#x27;',"'"))
 rp_super=clean(sa.get('/admin/roles').text)
 T('the Admin, Registration desk and Intern have it ticked; the Photographer does not', all('checked' in box(rp_super,'p__%s__reception.id_check'%k) for k in ('admin','reception','intern')) and 'checked' not in box(rp_super,'p__photographer__reception.id_check'), (box(rp_super,'p__admin__reception.id_check'),box(rp_super,'p__intern__reception.id_check')))
 ff=rolesf[0]; payload={k:v for k,v in ff[1].items() if k!='p__reception__reception.id_check'}

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 // One pass at a time: the first code read stops the camera and opens a pop-up with the result. Press Done, then Start camera for the next pass.
 // When the person at the desk may check IDs (idCheck) and the guest has an ID on file, the pop-up does NOT check the guest in yet:
 // the desk looks at the person, then taps "Face matches" (checks them in) or "Does not match" (does not check them in, and the report is kept in the audit log).
-// What the pop-up shows depends on the answer's "view": "desk" is only the face cut out of the ID (plus the registered name, and a thin strip with the printed name when one was marked);
+// What the pop-up shows depends on the answer's "view": "desk" is the ID card blurred beyond reading with only the face (and the printed name, when one was marked) sharp, plus the face enlarged and the registered name;
 // "original" (hotel reception) is the document as uploaded. The registration desk never receives the original.
 // Uses the browser's own QR reader when it has one; otherwise the small reader in /vendor/jsQR.js if that file is there.
 export default function QrScanner({ slug, scan, confirm, idCheck }) {
@@ -150,14 +150,18 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
                 </>
               ) : (
                 <>
-                  <div className="idcheck-pic idcheck-face">
-                    <img src={`/documents/${doc.id}/desk?part=face`} alt={`Face from the ID of ${result.name}`} />
+                  <div className="idcheck-pic idcheck-card">
+                    <img src={`/documents/${doc.id}/desk?part=card`} alt={`ID card of ${result.name}, blurred except the photo${doc.hasName ? ' and the name' : ''}`} />
                   </div>
                   <div className="idcheck-meta">
-                    <span>{doc.label}: face only</span>
+                    <span>{doc.label}: blurred, only the photo{doc.hasName ? ' and name' : ''} clear</span>
                     {result.docs.length > 1 ? (
                       <span className="idcheck-tabs">{result.docs.map((d, i) => <button type="button" key={d.id} className={i === docNo ? 'on' : ''} onClick={() => setDocNo(i)}>{d.label}</button>)}</span>
                     ) : null}
+                    <a href={`/documents/${doc.id}/desk?part=card`} target="_blank" rel="noreferrer">Open larger</a>
+                  </div>
+                  <div className="idcheck-pic idcheck-face">
+                    <img src={`/documents/${doc.id}/desk?part=face`} alt={`Photo from the ID of ${result.name}, enlarged`} />
                   </div>
                   <div className="idcheck-name">
                     <span className="muted small">Name</span>
@@ -166,12 +170,14 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
                   </div>
                 </>
               )}
-              <p className="idcheck-ask">{doc.view === 'original' ? 'Look at the person in front of you and at the photo on the ID. Is it the same person?' : 'Look at the person in front of you and at the face from the ID. Is it the same person? The rest of the ID is not shown at this desk.'}</p>
+              <div className="idcheck-decide">
+              <p className="idcheck-ask">{doc.view === 'original' ? 'Look at the person in front of you and at the photo on the ID. Is it the same person?' : 'Look at the person in front of you and at the photo from the ID. Is it the same person? Everything else on the ID is blurred at this desk.'}</p>
               <div className="modal-actions idcheck-actions">
                 <button type="button" className="danger" disabled={deciding} onClick={() => decide('mismatch')}>Does not match</button>
                 <button type="button" disabled={deciding} onClick={() => decide('matched')}>Face matches, check in</button>
               </div>
               <div className="idcheck-cancel"><button type="button" className="linkish" disabled={deciding} onClick={() => setPopup(false)}>Cancel, do not check in yet</button></div>
+              </div>
             </div>
           ) : (
             <div className="modal-actions"><button type="button" ref={done} onClick={() => setPopup(false)}>Done</button></div>
@@ -180,7 +186,7 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
       </div>
     ) : null}
     <div className="card scan-card no-print">
-      <div className="toolbar"><b>Scan a QR pass</b><span className="muted small">Scan one pass at a time. After each scan the camera closes and a pop-up shows the result; press Done, then Start camera for the next one.{idCheck ? ' When the guest has uploaded an ID, the face from it opens in the pop-up (nothing else of the ID). Compare the face, then tap "Face matches" to check them in.' : ''}</span></div>
+      <div className="toolbar"><b>Scan a QR pass</b><span className="muted small">Scan one pass at a time. After each scan the camera closes and a pop-up shows the result; press Done, then Start camera for the next one.{idCheck ? ' When the guest has uploaded an ID, the pop-up shows it blurred, with only the photo and the name clear. Compare the photo with the person, then tap "Face matches" to check them in.' : ''}</span></div>
       <div className="scan-grid">
         <div>
           <div className="scan-view" hidden={!on}><video ref={video} muted playsInline /><i className="scan-frame" /></div>

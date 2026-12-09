@@ -163,8 +163,8 @@ r=al.get(EXP+'?format=xlsx&type=pickup&type=transfer&from=2026-12-12&to=2026-12-
 T('xlsx: 200 and the Excel type', r.status_code==200 and 'spreadsheetml.sheet' in r.headers.get('content-type',''), (r.status_code,r.headers.get('content-type')))
 T('xlsx: file name says what is in it', f'filename="{SL}-itinerary-pickup-transfer-2026-12-12-to-2026-12-13.xlsx"' in r.headers.get('content-disposition',''), r.headers.get('content-disposition'))
 T('xlsx: it is a real zip', r.content[:2]==b'PK' and zipfile.is_zipfile(io.BytesIO(r.content)))
-wb=openpyxl.load_workbook(io.BytesIO(r.content)); ws=wb['Itinerary']
-T('xlsx: the sheet is called Itinerary', wb.sheetnames==['Itinerary'], wb.sheetnames)
+wb=openpyxl.load_workbook(io.BytesIO(r.content)); ws=wb['Schedule']
+T('xlsx: the sheet is called Schedule, like the tab', wb.sheetnames==['Schedule'], wb.sheetnames)
 T('xlsx: the event title is at the top', ws['A1'].value=='Vendor Summit', ws['A1'].value)
 T('xlsx: the filter is written under it', 'Types: pickup, transfer' in (ws['A2'].value or '') and 'Dates: 2026-12-12 to 2026-12-13' in (ws['A2'].value or ''), ws['A2'].value)
 T('xlsx: item count and time zone line', '4 items' in (ws['A3'].value or '') and 'Asia/Kolkata' in (ws['A3'].value or ''), ws['A3'].value)
@@ -174,10 +174,10 @@ titles=[ws.cell(row=i,column=6).value for i in range(6,ws.max_row+1)]
 T('xlsx: the four cab items on the two days, in time order', titles==['Airport pickup T2','Transfer to hotel','Pickup for Ravi','Night drive'], titles)
 T('xlsx: the same cells as the CSV', ws.cell(row=6,column=2).value and '12 Dec' in ws.cell(row=6,column=2).value and ws.cell(row=6,column=3).value.upper()=='9:30 AM' and ws.cell(row=6,column=7).value=='Jaipur T2', [c.value for c in ws[6]])
 T('xlsx: wide enough to read, long text wraps', ws.column_dimensions['F'].width>=30 and ws.cell(row=6,column=9).alignment.wrap_text)
-r=al.get(EXP+'?format=xlsx&type=meal'); w2=openpyxl.load_workbook(io.BytesIO(r.content))['Itinerary']
+r=al.get(EXP+'?format=xlsx&type=meal'); w2=openpyxl.load_workbook(io.BytesIO(r.content))['Schedule']
 T('xlsx: a formula in a note stays text, never a formula', w2.cell(row=6,column=9).data_type=='s' and w2.cell(row=6,column=9).value.startswith('=HYPERLINK'), (w2.cell(row=6,column=9).data_type,w2.cell(row=6,column=9).value))
 r=al.get(EXP); T('xlsx is the default format', r.status_code==200 and r.content[:2]==b'PK' and r.headers.get('content-disposition','').endswith('.xlsx"'), r.headers.get('content-disposition'))
-r=al.get(EXP+'?format=xlsx&type=flight&for='+GR['Beta team']); w3=openpyxl.load_workbook(io.BytesIO(r.content))['Itinerary']
+r=al.get(EXP+'?format=xlsx&type=flight&for='+GR['Beta team']); w3=openpyxl.load_workbook(io.BytesIO(r.content))['Schedule']
 T('xlsx: nothing matches gives a file with the header and "0 items"', '0 items' in (w3['A3'].value or '') and w3.max_row==5, (w3['A3'].value,w3.max_row))
 
 # ---------------------------------------------------------------- 6. The audit log and the dashboard

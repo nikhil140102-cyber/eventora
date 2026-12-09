@@ -196,7 +196,7 @@ export async function saveDeskView(formData) {
     [d.id, JSON.stringify(face), name ? JSON.stringify(name) : null, user.id]
   );
   await audit(db, user.id, 'document.desk_marked', 'event', d.event_id, { document: d.id, source: 'manual', name: !!name });
-  redirect(back({ notice: 'Saved. From now on the registration desk sees only the part you marked' + (name ? ' and the name strip.' : '.') }));
+  redirect(back({ notice: 'Saved. From now on the registration desk sees the card blurred, with only the part you marked' + (name ? ' and the name strip' : '') + ' clear.' }));
 }
 
 // Throw away what was marked and let the server look for the face again.

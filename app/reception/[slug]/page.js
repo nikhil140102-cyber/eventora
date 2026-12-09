@@ -33,7 +33,7 @@ export default async function ReceptionEvent({ params, searchParams }) {
   // Only people with the reception.edit permission (Super Admin, Admin, Event manager, Registration desk) can change the list.
   const canEdit = await can(user.id, 'reception.edit', event.id);
   // With reception.id_check and the Documents module on, a scanned pass shows the guest's ID so the desk can match the face before checking them in.
-  // The registration desk sees only the face cut out of the ID; Hotel reception (document.original) sees the document exactly as uploaded and also gets the ID column below.
+  // The registration desk sees the ID blurred, with only the face and the printed name clear; Hotel reception (document.original) sees the document exactly as uploaded and also gets the ID column below.
   const docsOn = (await eventFeatures(event.id)).has('documents');
   const canIdCheck = (await can(user.id, 'reception.id_check', event.id)) && docsOn;
   const canOriginal = (await can(user.id, 'document.original', event.id)) && docsOn;

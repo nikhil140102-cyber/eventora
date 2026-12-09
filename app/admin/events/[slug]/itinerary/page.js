@@ -1,10 +1,10 @@
-import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import Act from '@/components/Act.js';
 import EntryModal from '@/components/EntryModal.js';
 import { Field, Fields } from '@/components/EntryField.js';
 import { Badge } from '@/components/ui.js';
 import ImportBox from '@/components/ImportBox.js';
+import FilterBar from '@/components/FilterBar.js';
 import * as S from '@/app/actions/setup.js';
 import { db } from '@/lib/db.js';
 import { fmt, toInput } from '@/lib/format.js';
@@ -63,36 +63,24 @@ export default async function ItineraryTab({ params, searchParams }) {
             </EntryModal>
           </span>
         </div>
-        <form method="get" className="it-filter" style={{ padding: '12px 20px', borderBottom: '1px solid var(--line)', display: 'grid', gap: 12 }}>
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <b className="small">Show</b>
-            {TYPES.map((t) => <label key={t} className="tog small"><input type="checkbox" name="type" value={t} defaultChecked={f.types.includes(t)} /><i /> {t}</label>)}
-          </div>
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <label className="small" htmlFor="it-from">From</label><input id="it-from" name="from" type="date" defaultValue={f.from} style={{ width: 'auto' }} />
-            <label className="small" htmlFor="it-to">to</label><input id="it-to" name="to" type="date" defaultValue={f.to} style={{ width: 'auto' }} />
-            <label className="small" htmlFor="it-for">For</label>
-            <select id="it-for" name="for" defaultValue={f.forWho} style={{ width: 'auto' }}>
-              <option value="">Anyone</option>
-              <option value="everyone">Everyone (items for the whole event)</option>
-              <option value="guests">One guest or host (individual items)</option>
-              {groups.map((g) => <option key={g.id} value={g.id}>Group: {g.name}</option>)}
-            </select>
-            <input className="search" name="q" defaultValue={q} placeholder="Guest or host name" aria-label="Search by guest or host name" style={{ maxWidth: 220 }} />
-            <button className="secondary small" style={{ marginTop: 0 }}>Apply</button>
-            {filtered ? <Link className="btn secondary small" style={{ marginTop: 0 }} href={`${base}/itinerary`}>Clear filters</Link> : null}
-          </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span className="muted small">Quick pick for a vendor:</span>
-            {VENDOR_PICKS.map((v) => <Link key={v.key} className="chip-link" href={`${base}/itinerary?${filterQuery({ ...f, types: v.types })}`}>{v.label}</Link>)}
-            <span style={{ marginLeft: 'auto' }} className="row">
-              <span className="muted small">{filtered ? `${items.length} of ${total} ${total === 1 ? 'item' : 'items'}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}</span>
-              <a className="btn small" style={{ marginTop: 0 }} href={`${base}/itinerary-export?${filterQuery(f, { format: 'xlsx' })}`} download>Download Excel</a>
-              <a className="btn secondary small" style={{ marginTop: 0 }} href={`${base}/itinerary-export?${filterQuery(f, { format: 'csv' })}`} download>Download CSV</a>
-            </span>
-          </div>
-          <div className="muted xs">The file holds exactly the items listed below, with the filters above. Items with no start time are left out when you pick dates.</div>
-        </form>
+        <FilterBar
+          idp="it" active={filtered} clearHref={`${base}/itinerary`}
+          checks={{ label: 'Show', name: 'type', options: TYPES.map((t) => ({ value: t })), selected: f.types }}
+          fields={[
+            { kind: 'date', name: 'from', label: 'From', value: f.from },
+            { kind: 'date', name: 'to', label: 'to', value: f.to },
+            { kind: 'select', name: 'for', label: 'For', value: f.forWho, options: [{ value: '', label: 'Anyone' }, { value: 'everyone', label: 'Everyone (items for the whole event)' }, { value: 'guests', label: 'One guest or host (individual items)' }, ...groups.map((g) => ({ value: g.id, label: `Group: ${g.name}` }))] },
+            { kind: 'text', name: 'q', label: 'Search by guest or host name', value: q, placeholder: 'Guest or host name' },
+          ]}
+          picks={VENDOR_PICKS.map((v) => ({ label: v.label, href: `${base}/itinerary?${filterQuery({ ...f, types: v.types })}` }))}
+          count={filtered ? `${items.length} of ${total} ${total === 1 ? 'item' : 'items'}` : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}
+          downloads={[
+            { label: 'Download Excel', href: `${base}/itinerary-export?${filterQuery(f, { format: 'xlsx' })}`, primary: true },
+            { label: 'Download CSV', href: `${base}/itinerary-export?${filterQuery(f, { format: 'csv' })}` },
+            { label: 'Full itinerary (Excel)', href: `${base}/itinerary-export?section=all&format=xlsx` },
+          ]}
+          note="The file holds exactly the items listed below, with the filters above. Items with no start time are left out when you pick dates. The full itinerary file has every part (Schedule, Cab, Flight, Stay and hotel, Meals) as its own sheet."
+        />
         <table className="tbl-pad entry-tbl">
           <thead><tr><th>Type</th><th>Title</th><th>When</th><th>Where</th><th>Notes</th><th>For</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>

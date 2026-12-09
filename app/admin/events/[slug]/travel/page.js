@@ -11,6 +11,8 @@ import { db } from '@/lib/db.js';
 import { fmt, toInput } from '@/lib/format.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { eventFeatures } from '@/lib/features.js';
+import FilterBar from '@/components/FilterBar.js';
+import { readTripFilter, tripActive, tripItems, tripProviders, tripQuery } from '@/lib/exports.js';
 
 export const dynamic = 'force-dynamic';
 // [key, singular, heading]
@@ -29,21 +31,25 @@ export default async function TravelTab({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const { event: e } = await loadAdminEvent(slug, 'travel.manage');
-  const [rows, guests, options] = await Promise.all([
-    db.rows(`select b.*, coalesce(g.full_name, u.full_name) as full_name, coalesce(g.email, u.email) as email, g.side from travel_bookings b left join users u on u.id = b.user_id left join guests g on g.id = b.guest_id where b.event_id = $1 order by lower(coalesce(g.full_name, u.full_name)), b.starts_at nulls last`, [e.id]),
-    eventPeople(e.id),
-    db.rows('select id, kind, leg, name, flight_no, on_date, check_in, chosen from travel_options where event_id = $1 order by kind desc, chosen desc, leg, position', [e.id]),
-  ]);
   const on = await eventFeatures(e.id);
   const VIEWS = ALL_VIEWS.filter(([k]) => on.has(k)).length ? ALL_VIEWS.filter(([k]) => on.has(k)) : ALL_VIEWS; // none on: the frame sends you to Setup
   const view = VIEWS.some(([k]) => k === sp.view) ? sp.view : VIEWS[0][0];
-  const mine = rows.filter((b) => b.kind === view);
-  const other = view === 'cab' ? rows.filter((b) => b.kind === 'other') : [];
+  const f = readTripFilter(sp);
+  const filtered = tripActive(f);
+  const [mine, [{ n: total }], providers, other, guests, options] = await Promise.all([
+    tripItems(e, view, f, 'person'),
+    db.rows('select count(*)::int as n from travel_bookings where event_id = $1 and kind = $2', [e.id, view]),
+    tripProviders(e, view),
+    view === 'cab' && !filtered ? db.rows(`select b.*, coalesce(g.full_name, u.full_name) as full_name, coalesce(g.email, u.email) as email, g.side from travel_bookings b left join users u on u.id = b.user_id left join guests g on g.id = b.guest_id where b.event_id = $1 and b.kind = 'other' order by lower(coalesce(g.full_name, u.full_name)), b.starts_at nulls last`, [e.id]) : [],
+    eventPeople(e.id),
+    db.rows('select id, kind, leg, name, flight_no, on_date, check_in, chosen from travel_options where event_id = $1 order by kind desc, chosen desc, leg, position', [e.id]),
+  ]);
   const c = COPY[view];
   const label = VIEWS.find(([k]) => k === view);
   const isCab = view === 'cab';
   const optsForView = options.filter((o) => o.kind === view);
   const base = `/admin/events/${e.slug}`;
+  const noun = (n) => (view === 'hotel' ? (n === 1 ? 'stay' : 'stays') : n === 1 ? view : `${view}s`);
 
   // The fields of an add / edit pop-up. b is the booking being edited (none when adding); pre keeps every label/input id unique on the page.
   const fieldsFor = (k, b, pre) => {
@@ -142,8 +148,30 @@ export default async function TravelTab({ params, searchParams }) {
             />
           </span>
         </div>
+        <FilterBar
+          idp="tf" hidden={{ view }} active={filtered} clearHref={`${base}/travel?view=${view}`}
+          checks={{ label: 'Status', name: 'status', options: STATUS.map((v) => ({ value: v })), selected: f.statuses }}
+          fields={[
+            { kind: 'date', name: 'from', label: 'From', value: f.from },
+            { kind: 'date', name: 'to', label: 'to', value: f.to },
+            { kind: 'select', name: 'side', label: 'Who', value: f.side, options: [{ value: '', label: 'Guests and hosts' }, { value: 'guest', label: 'Guests only' }, { value: 'host', label: 'Hosts only' }] },
+            { kind: 'select', name: 'provider', label: c.provider, value: f.provider, options: [{ value: '', label: 'Any' }, ...[...new Set([...providers, ...(f.provider && !providers.some((p) => p.toLowerCase() === f.provider.toLowerCase()) ? [f.provider] : [])])].map((p) => ({ value: p, label: p }))] },
+            { kind: 'text', name: 'q', label: 'Search by guest or host name', value: f.q, placeholder: 'Guest or host name' },
+          ]}
+          picks={[
+            { label: 'Without cancelled', href: `${base}/travel?${tripQuery({ ...f, statuses: ['booked', 'changed', 'delayed'] }, { view })}` },
+            ...providers.slice(0, 6).map((p) => ({ label: p, href: `${base}/travel?${tripQuery({ ...f, provider: p }, { view })}` })),
+          ]}
+          count={`${filtered ? `${mine.length} of ${total}` : mine.length} ${noun(filtered ? total : mine.length)}`}
+          downloads={[
+            { label: 'Download Excel', href: `${base}/itinerary-export?${tripQuery(f, { section: view, format: 'xlsx' })}`, primary: true },
+            { label: 'Download CSV', href: `${base}/itinerary-export?${tripQuery(f, { section: view, format: 'csv' })}` },
+            { label: 'Full itinerary (Excel)', href: `${base}/itinerary-export?section=all&format=xlsx` },
+          ]}
+          note={`The file holds exactly the ${noun(2)} listed below, with the filters above. Dates are the ${isCab ? 'pick-up day' : view === 'flight' ? 'departure day' : 'check-in day'}; entries with no time are left out when you pick dates. The full itinerary file has every part as its own sheet.`}
+        />
         {table(mine, view)}
-        {mine.length === 0 ? <div className="empty">{`No ${view === 'hotel' ? 'stays' : `${view}s`} yet. Press Add to create one.`}</div> : null}
+        {mine.length === 0 ? <div className="empty">{filtered ? `No ${noun(2)} match these filters. Change them or press Clear filters.` : `No ${noun(2)} yet. Press Add to create one.`}</div> : null}
       </div>
 
       {other.length ? (

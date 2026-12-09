@@ -63,7 +63,7 @@ export async function toggleArrival(formData) {
 // With the reception.id_check permission and the Documents module on, a guest who has an ID picture on file is NOT checked in yet:
 // the answer is kind "verify" with the picture, and the desk confirms the face with confirmArrival below. A guest with no ID on file is checked in as before, and the result says so.
 // What the desk is shown depends on who is asking:
-//   - the registration desk gets only the FACE cut out of the ID (and the name the guest registered with, or a thin strip of the printed name if one was marked). The server cuts it; the original never leaves the server.
+//   - the registration desk gets the ID card BLURRED beyond reading, with only the face (and the printed name, if one was marked) sharp, plus the face enlarged and the name the guest registered with. The server blurs it; the original never leaves the server.
 //   - Hotel reception (document.original) gets the document exactly as uploaded.
 // A guest whose ID the desk cannot show (no photo, a PDF that cannot be cut, no face found and none marked) is checked in with a note in the log.
 async function idDocsFor(user, event, g) {

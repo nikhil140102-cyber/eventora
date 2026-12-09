@@ -1459,8 +1459,15 @@ html[data-theme="dark"] .hm-filters a.on { background: #fff; color: #14122b; bor
 .mark-box.live { border-style: dashed; }
 
 /* Registration desk: only the face cut out of the ID, plus the registered name */
-.idcheck-face { min-height: 220px; }
-.idcheck-face img { max-height: 40vh; }
+.idcheck-card { min-height: 140px; }
+.idcheck-card img { max-height: 26vh; }
+.idcheck-face { min-height: 120px; margin-top: 8px; }
+.idcheck-face img { max-height: 22vh; }
+.idcheck-decide { position: sticky; bottom: -20px; margin: 8px -22px -20px; padding: 6px 22px 14px; background: var(--surface); border-top: 1px solid var(--line); }
+.idcheck-decide .idcheck-ask { margin-top: 6px; font-size: .9rem; }
+.idcheck-decide .idcheck-actions { margin-top: 8px; }
+.idcheck-decide .idcheck-actions button { padding-top: .6rem; padding-bottom: .6rem; }
+.idcheck-decide .idcheck-cancel { margin-top: 4px; }
 .idcheck-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .idcheck-name b { font-size: 1.05rem; }
 .idcheck-name img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
