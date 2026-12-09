@@ -152,7 +152,7 @@ if had_poll: setup({'f_polls':'on'})
 png=open('../tests/_id.png','rb').read() if os.path.exists('../tests/_id.png') else None
 if png is None:
     from PIL import Image, ImageDraw
-    im=Image.new('RGB',(400,260),'#f4efe2'); d=ImageDraw.Draw(im); d.ellipse([40,60,140,160],fill='#e0b48c'); d.rectangle([160,70,360,90],fill='#333'); im.save('/tmp/_id.png'); png=open('/tmp/_id.png','rb').read()
+    im=Image.new('RGB',(400,260),'#f4efe2'); d=ImageDraw.Draw(im); d.ellipse([40,60,140,160],fill='#e0b48c'); d.rectangle([160,70,360,90],fill='#333'); d.rectangle([40,200,360,235],fill='#ff0000'); im.save('/tmp/_id.png'); png=open('/tmp/_id.png','rb').read()
 pdf=b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
 sp=clean(sa.get(E+'/setup').text)
 if not re.search(r'name="f_documents"[^>]*checked',sp):
@@ -174,47 +174,83 @@ upload(G_TWO,'identity_proof','Passport','p.png',png,'image/png'); upload(G_TWO,
 upload(G_REJ,'identity_proof','Aadhaar','a.png',png,'image/png')
 upload(G_OTHER,'identity_proof','Aadhaar','a.png',png,'image/png')
 
+rowt0=clean(sa.get(E+'/documents').text)
+def docs_of(g):
+    row=[x for x in re.findall(r'<tr>(.*?)</tr>',rowt0,re.S) if g in x]
+    return re.findall(r'href="/documents/([0-9a-f-]{36})"',row[0]) if row else []
+FACE={'x':0.07,'y':0.18,'w':0.31,'h':0.5}; NAME={'x':0.4,'y':0.25,'w':0.5,'h':0.1}
+def mark(c,doc,face=FACE,name=None):
+    return c.post(f'/documents/{doc}/mark',['face','name'],{'face':json.dumps(face) if face else '','name':json.dumps(name) if name else ''})
+for g in (G_IMG,G_REJ,G_OTHER):
+    for dd in docs_of(g): mark(sa,dd)
+for dd in docs_of(G_TWO): mark(sa,dd)
+T('the documents of the test guests were found', all(docs_of(g) for g in (G_IMG,G_PDF,G_BILL,G_TWO,G_REJ,G_OTHER)) and len(docs_of(G_TWO))==2, [len(docs_of(g)) for g in (G_IMG,G_PDF,G_BILL,G_TWO)])
+
 rc=C(); rc.login('reception@eventora.test')
 pg=rc.get(RP).text
 SID=action_id(pg,'scan'); CID=action_id(pg,'confirm')
 T('the desk page hands out the scan and confirm actions', SID and CID and SID!=CID, (SID,CID))
-T('the desk page explains the ID check', 'ID picture' in clean(pg) or 'its picture opens in the pop-up' in clean(pg))
+T('the desk page explains that only the face is shown', 'nothing else of the ID' in clean(pg), re.findall(r'When the guest has uploaded[^<]{0,120}',clean(pg)))
 def scan(c,g,slug=SLUG,path=RP): return call_action(c,path,SID,[slug,pass_code(g)])
 def conf(c,g,decision,slug=SLUG,path=RP): return call_action(c,path,CID,[slug,g,decision])
 
 r=scan(rc,G_IMG)
 T('a scan with an ID on file asks for a face check and does not check in', r.get('ok') and r.get('kind')=='verify' and r.get('docs') and r['docs'][0]['label']=='Aadhaar' and r['docs'][0]['mime']=='image/png' and r.get('name'), r)
+T('the desk is shown the face view, not the document', r.get('view')=='desk' and r['docs'][0]['view']=='desk' and r['docs'][0]['hasName'] is False, r)
 T('the guest is still not checked in', scan(rc,G_IMG).get('kind')=='verify')
 doc_img=r['docs'][0]['id']
-# the desk can open the ID picture
-d=rc.get('/documents/'+doc_img); T('the desk can open the ID picture', d.status_code==200 and d.headers.get('content-type')=='image/png' and d.content[:4]==b'\x89PNG', d.status_code)
-T('the picture is not cached and may only be framed by our own pages', 'no-store' in d.headers.get('cache-control','') and d.headers.get('x-frame-options')=='SAMEORIGIN' and "frame-ancestors 'self'" in d.headers.get('content-security-policy',''), dict(d.headers))
+# the desk gets the face and nothing else: the original is refused, the cut-out is a small JPEG without the red ID-number band
+d=rc.get('/documents/'+doc_img); T('the desk cannot open the original ID', d.status_code==403, d.status_code)
+d=rc.get('/documents/'+doc_img+'/desk?part=face')
+from io import BytesIO
+from PIL import Image
+im=None
+try: im=Image.open(BytesIO(d.content)); im.load()
+except Exception: pass
+T('the desk gets a JPEG face', d.status_code==200 and d.headers.get('content-type')=='image/jpeg' and im is not None and im.format=='JPEG', (d.status_code,d.headers.get('content-type')))
+T('the face is a small cut-out, much smaller than the card', im is not None and im.size[0]<=140 and im.size[1]<=140, im.size if im else None)
+red=sum(1 for px in im.convert('RGB').getdata() if px[0]>200 and px[1]<60 and px[2]<60) if im else -1
+T('nothing of the red ID-number band is in the face picture', red==0, red)
+T('the cut-out carries no metadata', im is not None and not im.info.get('exif') and not im.info.get('icc_profile'))
+T('the face picture is not cached', 'no-store' in d.headers.get('cache-control','') and 'private' in d.headers.get('cache-control',''), dict(d.headers))
+T('no name strip yet', rc.get('/documents/'+doc_img+'/desk?part=name').status_code==404)
+T('a made-up part is refused', rc.get('/documents/'+doc_img+'/desk?part=all').status_code in (400,404))
+o=sa.get('/documents/'+doc_img); T('the event team opens the original', o.status_code==200 and o.content[:4]==b'\x89PNG' and 'no-store' in o.headers.get('cache-control',''), o.status_code)
+T('the original may only be framed by our own pages', o.headers.get('x-frame-options')=='SAMEORIGIN' and "frame-ancestors 'self'" in o.headers.get('content-security-policy',''), dict(o.headers))
 T('other pages still cannot be framed', requests.get(B+'/login').headers.get('x-frame-options')=='DENY')
 # not allowed: people without the permission
 x=C(); x.login('photographer@eventora.test'); rr=x.get('/documents/'+doc_img)
 T('the photographer cannot open an ID picture', rr.status_code in (401,403,404), rr.status_code)
+T('nor the face cut-out', x.get('/documents/'+doc_img+'/desk?part=face').status_code in (401,403,404))
 out=call_action(x,RP,SID,[SLUG,pass_code(G_IMG)])
 T('the photographer cannot scan a pass', not (isinstance(out,dict) and out.get('kind') in ('verify','arrived')), out)
 # the Intern also works the desk, so the ID check applies to them too (it cannot be skipped by scanning as an Intern)
 ic=C(); ic.login('intern@eventora.test'); ipg=ic.get(RP); ISID=action_id(ipg.text,'scan')
 out=call_action(ic,RP,ISID,[SLUG,pass_code(G_IMG)]) if ISID else None
 T('an Intern scanning gets the same ID check, not a straight check-in', isinstance(out,dict) and out.get('kind')=='verify', out)
-T('and can open the ID picture', ic.get('/documents/'+doc_img).status_code==200)
+T('and gets the face cut-out, never the original', ic.get('/documents/'+doc_img+'/desk?part=face').status_code==200 and ic.get('/documents/'+doc_img).status_code==403)
 T('no login, no ID picture', requests.get(B+'/documents/'+doc_img,allow_redirects=False).status_code in (401,403))
+T('no login, no face cut-out', requests.get(B+'/documents/'+doc_img+'/desk?part=face',allow_redirects=False).status_code in (401,403))
 # the desk never gets an address document that has no photo
 bill=sa.get(E+'/documents').text
 bm=re.search(r'<b class="small">Utility bill</b><a href="/documents/([0-9a-f-]{36})"',sa.get(E+'/documents').text.replace('<!-- -->',''))
 T('the utility bill is stored', bm is not None)
 rr=rc.get('/documents/'+bm.group(1)); T('the desk cannot open a utility bill', rr.status_code==403, rr.status_code)
+T('nor get a face cut from it', rc.get('/documents/'+bm.group(1)+'/desk?part=face').status_code==403)
 T('but the event team can', sa.get('/documents/'+bm.group(1)).status_code==200)
 # a guest whose only upload is a utility bill has no ID picture: checked in straight away and told so
 r=scan(rc,G_BILL); T('no photo ID: checked in straight away with a note', r.get('kind')=='arrived' and r.get('noId') is True and not r.get('matched'), r)
 r=scan(rc,G_BILL); T('scanning them again says already arrived', r.get('kind')=='already', r)
 r=scan(rc,G_NONE); T('no document at all: checked in with a note', r.get('kind')=='arrived' and r.get('noId') is True, r)
-# a PDF
-r=scan(rc,G_PDF); T('a PDF is offered too', r.get('kind')=='verify' and r['docs'][0]['mime']=='application/pdf', r)
+# a PDF cannot be cut, so the desk has nothing to show: checked in with a note
+r=scan(rc,G_PDF); T('a PDF ID cannot be shown to the desk: checked in with a note', r.get('kind')=='arrived' and r.get('noPicture') is True and not r.get('noId') and not r.get('matched'), r)
+T('the log says why', 'no usable ID picture' in clean(sa.get('/admin/audit?area=registrations').text))
 # two pictures: identity first
 r=scan(rc,G_TWO); T('two pictures: the identity document comes first, the licence second', r.get('kind')=='verify' and [d['label'] for d in r['docs']]==['Passport','Driving licence'], r)
+# a name strip marked by hand is offered too
+mark(sa,docs_of(G_TWO)[0],name=NAME)
+r=scan(rc,G_TWO); T('a marked name strip is offered', r['docs'][0]['hasName'] is True and r['docs'][1]['hasName'] is False, r)
+nm=rc.get('/documents/'+docs_of(G_TWO)[0]+'/desk?part=name'); T('and is a thin JPEG strip', nm.status_code==200 and nm.headers.get('content-type')=='image/jpeg' and Image.open(BytesIO(nm.content)).size[1]<=60, nm.status_code)
 # a rejected document is not used
 dm=re.search(r'<b class="small">Aadhaar</b><a href="/documents/([0-9a-f-]{36})"',sa.get(E+'/documents').text.replace('<!-- -->',''))
 rejid=re.findall(r'<b class="small">Aadhaar</b><a href="/documents/([0-9a-f-]{36})"',sa.get(E+'/documents').text.replace('<!-- -->',''))
@@ -235,8 +271,9 @@ T('confirming twice never undoes or repeats', conf(rc,G_IMG,'matched').get('kind
 # input checks
 T('a made-up decision is refused', conf(rc,G_PDF,'whatever').get('kind')=='invalid')
 T('a bad guest id is refused', conf(rc,'not-a-uuid','matched').get('kind')=='invalid')
-T('the guest was not checked in by a bad request', scan(rc,G_PDF).get('kind')=='verify')
+T('the guest was not checked in by a bad request', scan(rc,G_OTHER).get('kind')=='verify')
 T('a guest with no ID cannot be "matched"', conf(rc,G_NONE,'matched').get('kind') in ('already','invalid'))
+T('a guest whose ID the desk cannot show cannot be "matched" either', conf(rc,G_BILL,'matched').get('kind') in ('already','invalid'))
 # the other event
 r=scan(sa,G_TWO,'founders-meetup-2027','/reception/founders-meetup-2027') if sa.get('/reception/founders-meetup-2027').status_code==200 else {}
 T('a pass for another event is refused', r.get('kind')=='other_event', r)
@@ -248,20 +285,20 @@ au=clean(sa.get('/admin/audit?area=registrations').text)
 T('the log records the face match with the guest name', 'Matched the face of' in au and 'and checked them in' in au, re.findall(r'Matched[^<]{0,120}',au)[:2])
 T('the log records the mismatch', 'does not match their ID picture (not checked in)' in au)
 T('the log records a check-in without ID', 'without an ID picture' in au and 'no ID on file' in au)
-T('the log records that the desk opened an ID picture', 'at the registration desk' in au)
+T('the log records that the desk was shown the face only', 'Showed the registration desk the face from a guest ID' in au, re.findall(r'Showed[^<]{0,120}',au)[:1])
 T('the log shows Registration desk as the person', 'Registration desk' in au)
 # the Admin reads those entries too
 T('the Admin reads them as well', 'Matched the face of' in clean(ad.get('/admin/audit?area=registrations').text))
 
 # ---- turning the permission off: scan checks in straight away
 rolesf=[x for x in sa.forms('/admin/roles') if 'p__reception__reception.id_check' in x[1]]
-T('Roles & access lists the new permission for the Registration desk', len(rolesf)==1 and 'see the guest' in clean(sa.get('/admin/roles').text).replace("\\'","'").replace('&#x27;',"'"))
+T('Roles & access lists the new permission for the Registration desk', len(rolesf)==1 and 'see the face cut out of the guest' in clean(sa.get('/admin/roles').text).replace("\\'","'").replace('&#x27;',"'"))
 rp_super=clean(sa.get('/admin/roles').text)
 T('the Admin, Registration desk and Intern have it ticked; the Photographer does not', all('checked' in box(rp_super,'p__%s__reception.id_check'%k) for k in ('admin','reception','intern')) and 'checked' not in box(rp_super,'p__photographer__reception.id_check'), (box(rp_super,'p__admin__reception.id_check'),box(rp_super,'p__intern__reception.id_check')))
 ff=rolesf[0]; payload={k:v for k,v in ff[1].items() if k!='p__reception__reception.id_check'}
 sa.s.post(B+'/admin/roles',files={ff[0]:(None,''),**{k:(None,str(v)) for k,v in payload.items()}},allow_redirects=False)
-T('without the permission the desk checks in straight away', scan(rc,G_PDF).get('kind')=='arrived')
-T('and it cannot open the ID picture', rc.get('/documents/'+doc_img).status_code==403)
+T('without the permission the desk checks in straight away', scan(rc,G_OTHER).get('kind')=='arrived')
+T('and it cannot get the face cut-out either', rc.get('/documents/'+doc_img+'/desk?part=face').status_code==403)
 T('and it cannot confirm', conf(rc,G_TWO,'matched').get('kind')=='invalid')
 ff=[x for x in sa.forms('/admin/roles') if 'p__reception__reception.desk' in x[1]][0]
 sa.s.post(B+'/admin/roles',files={ff[0]:(None,''),**{k:(None,str(v)) for k,v in {**ff[1],'p__reception__reception.id_check':'on'}.items()}},allow_redirects=False)

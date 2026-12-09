@@ -6,7 +6,7 @@ import { guard } from '@/lib/guard.js';
 import { clientChoices, clientFilter, userRoles } from '@/lib/permissions.js';
 import { manageableUsersSql } from '@/lib/clients.js';
 import { db } from '@/lib/db.js';
-import { VISIBLE_ROLES } from '@/lib/catalog.js';
+import { VISIBLE_ROLES, scopeLabel } from '@/lib/catalog.js';
 import { fmt } from '@/lib/format.js';
 
 export const dynamic = 'force-dynamic';
@@ -55,9 +55,9 @@ export default async function UsersPage({ searchParams }) {
           <div className="form-grid">
             <div><label htmlFor="u_name">Full name</label><input id="u_name" name="full_name" required /></div>
             <div><label htmlFor="u_email">Email</label><input id="u_email" name="email" type="email" required /></div>
-            <div><label htmlFor="u_role">Role</label><select id="u_role" name="role" required>{roles.filter((r) => VISIBLE_ROLES.includes(r.key) && r.key !== 'attendee' && (iAmOwner || r.key !== 'admin') && (iAmSuper || r.key !== 'super_admin')).map((r) => <option key={r.id} value={r.key}>{r.name} ({r.scope === 'event' ? 'one event' : 'organisation'})</option>)}</select></div>
+            <div><label htmlFor="u_role">Role</label><select id="u_role" name="role" required>{roles.filter((r) => VISIBLE_ROLES.includes(r.key) && r.key !== 'attendee' && (iAmOwner || r.key !== 'admin') && (iAmSuper || r.key !== 'super_admin')).map((r) => <option key={r.id} value={r.key}>{r.name} ({scopeLabel(r)})</option>)}</select></div>
             <div><label htmlFor="u_pw">Password (optional)</label><input id="u_pw" name="password" type="text" minLength={8} autoComplete="off" placeholder="Leave empty to email a temporary one" /></div>
-            <div><label htmlFor="u_event">Event (for one-event roles)</label><select id="u_event" name="event_id" defaultValue=""><option value="">–</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>
+            <div><label htmlFor="u_event">Event (for one-event roles; leave empty to give Hotel reception a whole client)</label><select id="u_event" name="event_id" defaultValue=""><option value="">–</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>
             {clients.length > 1 ? <div><label htmlFor="u_client">Client</label><select id="u_client" name="client_id" defaultValue={clients.find((c) => c.is_default)?.id || ''} required>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
               : clients.length === 1 ? <input type="hidden" name="client_id" value={clients[0].id} /> : null}
           </div>

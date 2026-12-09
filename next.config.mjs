@@ -16,7 +16,18 @@ const csp = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // These packages must be loaded by Node at runtime, not bundled.
-  serverExternalPackages: ['@electric-sql/pglite', 'pg', 'nodemailer', 'bcryptjs', 'exceljs', 'sharp'],
+  serverExternalPackages: ['@electric-sql/pglite', 'pg', 'nodemailer', 'bcryptjs', 'exceljs', 'sharp', '@vladmandic/face-api', '@tensorflow/tfjs', '@tensorflow/tfjs-backend-wasm'],
+  // The face finder reads its model file and the tfjs wasm files from disk at run time; make sure the host ships them with the pages that need them.
+  outputFileTracingIncludes: {
+    '/reception/[slug]': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/documents/[id]/desk': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/documents/[id]/mark': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/admin/events/[slug]/documents': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/portal/[slug]': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/portal/[slug]/[tab]': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+    '/portal': ['./lib/models/**', './node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm'],
+  },
+
   // Spreadsheet imports are uploaded through server actions (files up to 5 MB).
   experimental: { serverActions: { bodySizeLimit: '6mb' } },
   poweredByHeader: false,
@@ -35,7 +46,7 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
         ],
       },
-      // An ID document may be shown inside our own pages (the registration desk pop-up shows a PDF in a frame). Other sites still cannot frame it.
+      // An ID document may be shown inside our own pages (hotel reception's pop-up shows a PDF in a frame). Other sites still cannot frame it.
       {
         source: '/documents/:id',
         headers: [

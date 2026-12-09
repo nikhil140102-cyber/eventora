@@ -289,7 +289,7 @@ export function DocumentsTab({ d }) {
     <div className="pt-narrow pt-wide">
       <div className="pt-docintro">
         <div><b>{done} of {DOC_SLOTS.length} uploaded</b><div className="pt-mbar"><i style={{ width: `${Math.round((done / DOC_SLOTS.length) * 100)}%` }} /></div></div>
-        <p>So the hotel can check you in before you arrive, upload two documents: Document 1 to confirm who you are and Document 2 to confirm your address. Use a scan or photo (PDF, JPG or PNG, up to 4 MB each). If you would rather not, call the support number and we will help.</p>
+        <p>So the hotel can check you in before you arrive, upload two documents: Document 1 to confirm who you are and Document 2 to confirm your address. Use a scan or photo (PDF, JPG or PNG, up to 4 MB each). A clear JPG or PNG lets the registration desk match your face on the day without seeing the rest of the document; a PDF is only shared with the hotel. If you would rather not, call the support number and we will help.</p>
       </div>
       <div className="pt-docgrid">
         {DOC_SLOTS.map((sl) => {
@@ -315,7 +315,7 @@ export function DocumentsTab({ d }) {
                   <select id={`kind-${sl.key}`} name="kind" defaultValue={x?.kind || sl.kinds[0]}>{sl.kinds.map((k) => <option key={k}>{k}</option>)}</select>
                   <label htmlFor={`file-${sl.key}`}>File</label>
                   <input id={`file-${sl.key}`} name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required />
-                  <label className="tog" style={{ marginTop: 10 }}><input type="checkbox" name="consent" /><i /> I agree that Eventora may keep this document, share it with the hotel for my check-in, and show it to the registration desk on the event day so they can match my face with my photo. It is deleted {retention} days after the event.</label>
+                  <label className="tog" style={{ marginTop: 10 }}><input type="checkbox" name="consent" /><i /> I agree that Eventora may keep this document, share it with the hotel for my check-in, and show only the photo of my face from it (nothing else of the document) to the registration desk on the event day so they can match my face with my photo. It is deleted {retention} days after the event.</label>
                   <button>{x ? 'Replace' : 'Upload'}</button>
                 </form>
               )}

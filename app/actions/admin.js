@@ -19,7 +19,7 @@ import { seedStandardPlan, TASK_STATUS, isFinished } from '@/lib/plan.js';
 import { formatFields, uniqueSlug } from '@/lib/eventfields.js';
 import { applyTemplate, cleanSettings, writeChecklist } from '@/lib/templates.js';
 import { EXCEL_TEMPLATE } from '@/lib/builtin-templates.js';
-import { PERMISSIONS, SYSTEM_ROLES, LOCKED_ROLES, SUPER_ONLY, VISIBLE_ROLES } from '@/lib/catalog.js';
+import { PERMISSIONS, SYSTEM_ROLES, LOCKED_ROLES, SUPER_ONLY, VISIBLE_ROLES, FLEXIBLE_ROLES } from '@/lib/catalog.js';
 import { KINDS, FEATURE_KEYS, presetFor, writeFeatures, kindOtherFrom } from '@/lib/features.js';
 
 // Every export in this file is callable from the browser, so each one checks its own permission.
@@ -725,8 +725,8 @@ export async function inviteUser(formData) {
   await guardRoleKey(actor, role.key, '/admin/users');
   let evId = null;
   if (role.scope === 'event') {
-    if (!isUuid(eventId)) redirect(usersBack(formData, { error: `The ${role.name} role is for one event. Please choose the event.` }));
-    evId = eventId;
+    if (isUuid(eventId)) evId = eventId;
+    else if (!FLEXIBLE_ROLES.includes(role.key)) redirect(usersBack(formData, { error: `The ${role.name} role is for one event. Please choose the event.` }));
   }
   const chosen = formData.get('password') ? String(formData.get('password')) : '';
   if (chosen && chosen.length < 8) redirect(usersBack(formData, { error: 'The password must be at least 8 characters.' }));
@@ -788,8 +788,8 @@ export async function addMembership(formData) {
   await guardRoleKey(actor, role.key, `/admin/users/${userId}`);
   let evId = null;
   if (role.scope === 'event') {
-    if (!isUuid(eventId)) redirect(back_({ error: `The ${role.name} role is for one event. Please choose the event.` }));
-    evId = eventId;
+    if (isUuid(eventId)) evId = eventId;
+    else if (!FLEXIBLE_ROLES.includes(role.key)) redirect(back_({ error: `The ${role.name} role is for one event. Please choose the event.` }));
   }
   const clientId = await clientForRole(actor, role, evId, formData, `/admin/users/${userId}`);
   const org = await getOrg();

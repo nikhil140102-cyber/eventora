@@ -4,6 +4,7 @@ import { AgendaTab, ContactsTab, DocumentsTab, GuestsTab, ItineraryTab, MealsTab
 import { TAB_DEFS, loadPortal } from '@/lib/portal.js';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60; // finding a face on an ID can take a while the first time
 
 // One tab of the guest's event page. A tab this guest does not have (module off, nothing to show yet) goes back to the Overview.
 export default async function PortalTab({ params, searchParams }) {

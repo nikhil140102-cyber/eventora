@@ -5,9 +5,11 @@ import { AutoCheck } from '@/components/DocPicker.js';
 import { reviewDocument, setGuestChecked, uploadDocumentForGuest } from '@/app/actions/documents.js';
 import { db } from '@/lib/db.js';
 import { fmt } from '@/lib/format.js';
-import { DOC_SLOTS, purgeExpiredDocuments } from '@/lib/docstore.js';
+import { DOC_SLOTS, isPhotoId, purgeExpiredDocuments } from '@/lib/docstore.js';
+import { isImageMime } from '@/lib/deskview.js';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60; // finding a face on an ID can take a while the first time
 
 export default async function DocumentsTab({ params, searchParams }) {
   const { slug } = await params;
@@ -17,7 +19,7 @@ export default async function DocumentsTab({ params, searchParams }) {
   const missingOnly = sp.show === 'missing';
   const people = await db.rows(
     `select g.id as guest_id, g.full_name, g.email, g.phone, g.side,
-            coalesce((select json_agg(json_build_object('id', d.id, 'type', d.doc_type, 'status', d.status, 'file', d.file_name, 'size', d.size, 'kind', d.kind, 'at', d.uploaded_at, 'note', d.note, 'delete_after', d.delete_after) order by d.uploaded_at)
+            coalesce((select json_agg(json_build_object('id', d.id, 'type', d.doc_type, 'status', d.status, 'file', d.file_name, 'size', d.size, 'kind', d.kind, 'at', d.uploaded_at, 'note', d.note, 'delete_after', d.delete_after, 'mime', d.mime, 'face', (d.desk_face is not null), 'checked', (d.desk_checked_at is not null), 'src', d.desk_source) order by d.uploaded_at)
                         from guest_documents d where d.guest_id = g.id), '[]'::json) as docs
        from guests g
       where g.event_id = $1 and g.status <> 'not_attended' order by g.side, g.full_name`,
@@ -41,7 +43,7 @@ export default async function DocumentsTab({ params, searchParams }) {
       <div className="card tight">
         <div className="toolbar">
           <b>ID documents</b>
-          <span className="muted small">For hotel pre-check-in. Everyone on the Guests and Hosts lists is listed here: guests upload their own from their portal, or you can upload for them here. Each person has two documents: Document 1 for identity verification and Document 2 for address verification. Pick what it is, choose the file and upload; open it with View, and tick the last box once it is checked. Files are stored encrypted, opened only here and by the guest, and deleted automatically after the retention period. Every time someone on the team opens one it is written to the audit log.</span>
+          <span className="muted small">For hotel pre-check-in. Everyone on the Guests and Hosts lists is listed here: guests upload their own from their portal, or you can upload for them here. Each person has two documents: Document 1 for identity verification and Document 2 for address verification. Pick what it is, choose the file and upload; open it with View, and tick the last box once it is checked. Files are stored encrypted, opened only here, by the guest and by Hotel reception, and deleted automatically after the retention period. The registration desk never sees the document: it gets only the face cut out of an ID photo (JPG or PNG; a PDF cannot be cut), found automatically or marked here with Desk face. Every time someone on the team opens one it is written to the audit log.</span>
           <span style={{ marginLeft: 'auto' }} className="row">
             <Link className={`btn small ${missingOnly ? '' : 'secondary'}`} href={missingOnly ? here : `${here}?show=missing`}>{missingOnly ? 'Show everyone' : 'Only people with nothing uploaded'}</Link>
             <Link className="btn small secondary" href={`/admin/events/${e.slug}/email?template=bulk_documents_reminder&group=no_documents`}>Email the ones who have not</Link>
@@ -65,6 +67,11 @@ export default async function DocumentsTab({ params, searchParams }) {
                             <b className="small">{d.kind || sl.title}</b>
                             <a href={`/documents/${d.id}`} target="_blank" rel="noreferrer" title={`${d.file} · ${Math.max(1, Math.round(d.size / 1024))} KB · ${d.status}`}>View</a>
                             <i className={`ddot ${d.status}`} title={d.status} />
+                            {isPhotoId({ doc_type: d.type, kind: d.kind }) ? (
+                              isImageMime(d.mime)
+                                ? <Link className="small desk-state" href={`/documents/${d.id}/mark`} title="Choose what the registration desk sees of this ID: only the face, and optionally the printed name">{d.face ? (d.src === 'manual' ? 'Desk face ✓ (marked)' : 'Desk face ✓') : d.checked ? 'Desk: no face found, mark it' : 'Desk: not searched yet'}</Link>
+                                : <span className="muted small desk-state" title="A PDF cannot be cut, so the registration desk never sees it. Upload a JPG or PNG to give the desk a face to match.">Desk: PDF, not shown</span>
+                            ) : null}
                             <details className="doc-more">
                               <summary aria-label="More for this document" title="Note, reject or delete">⋯</summary>
                               <form action={reviewDocument}>

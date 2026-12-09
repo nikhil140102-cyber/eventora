@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { db } from '@/lib/db.js';
 import { guard, str, url } from '@/lib/guard.js';
 import { requireUser } from '@/lib/auth.js';
@@ -9,7 +10,8 @@ import { audit } from '@/lib/audit.js';
 import { isUuid } from '@/lib/format.js';
 import { eventFeatures } from '@/lib/features.js';
 import { getSetting } from '@/lib/settings.js';
-import { DOC_LABEL, MAX_DOC_BYTES, kindFor, purgeExpiredDocuments, seal, slotOf, sniff } from '@/lib/docstore.js';
+import { DOC_LABEL, MAX_DOC_BYTES, isPhotoId, kindFor, purgeExpiredDocuments, seal, slotOf, sniff } from '@/lib/docstore.js';
+import { autoFindFace, cleanFace, cleanName, isImageMime } from '@/lib/deskview.js';
 import { backTo, eventById, eventGuest } from '@/lib/eventtools.js';
 
 // Every export here is callable from the browser, so each one checks its own permission.
@@ -52,15 +54,18 @@ export async function uploadDocument(formData) {
   const deleteAfter = new Date(new Date(base).getTime() + days * 86400 * 1000);
   const safeName = String(file.name || `document.${kind.ext}`).replace(/[^\w.\- ]+/g, '_').slice(0, 80);
   const myGuest = await db.one('select id from guests where event_id = $1 and registration_id = $2', [e.id, reg.id]);
-  await db.query(
+  const saved = await db.one(
     `insert into guest_documents (event_id, registration_id, user_id, doc_type, file_name, mime, size, blob, consented_at, delete_after, guest_id, kind)
      values ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9::timestamptz,$10,$11)
      on conflict (registration_id, doc_type) do update set
        kind = excluded.kind, file_name = excluded.file_name, mime = excluded.mime, size = excluded.size, blob = excluded.blob,
        status = 'uploaded', note = '', consented_at = now(), uploaded_at = now(), delete_after = excluded.delete_after,
-       reviewed_by = null, reviewed_at = null`,
+       reviewed_by = null, reviewed_at = null, desk_face = null, desk_name = null, desk_source = null, desk_checked_at = null, desk_by = null
+     returning id`,
     [e.id, reg.id, user.id, type, safeName, kind.mime, buf.length, seal(buf), deleteAfter.toISOString(), myGuest ? myGuest.id : null, kind_]
   );
+  // Find the face for the registration desk after the guest has their answer (it takes a moment); the desk also searches on the first scan if this did not run.
+  after(() => autoFindFace(saved.id));
   await audit(db, user.id, 'document.uploaded', 'event', e.id, { type });
   redirect(back({ notice: `Document ${slot.n} (${slot.title}) uploaded. The team will check it before your hotel check-in.` }));
 }
@@ -141,15 +146,18 @@ export async function uploadDocumentForGuest(formData) {
   const safeName = String(file.name || `document.${kind.ext}`).replace(/[^\w.\- ]+/g, '_').slice(0, 80);
   const verified = formData.get('verified') === 'on';
   const conflict = who.guest_id ? '(guest_id, doc_type)' : '(registration_id, doc_type)';
-  await db.query(
+  const saved = await db.one(
     `insert into guest_documents (event_id, registration_id, user_id, guest_id, doc_type, file_name, mime, size, blob, consented_at, delete_after, status, reviewed_by, reviewed_at, kind)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10::timestamptz,$11,$12,$13,$14)
      on conflict ${conflict} do update set
        kind = excluded.kind, file_name = excluded.file_name, mime = excluded.mime, size = excluded.size, blob = excluded.blob,
        status = excluded.status, note = '', consented_at = now(), uploaded_at = now(), delete_after = excluded.delete_after,
-       reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at`,
+       reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at,
+       desk_face = null, desk_name = null, desk_source = null, desk_checked_at = null, desk_by = null
+     returning id`,
     [e.id, who.registration_id, who.user_id, who.guest_id, type, safeName, kind.mime, buf.length, seal(buf), deleteAfter.toISOString(), verified ? 'verified' : 'uploaded', verified ? actor.id : null, verified ? new Date().toISOString() : null, kind_]
   );
+  after(() => autoFindFace(saved.id));
   await audit(db, actor.id, 'document.uploaded', 'event', e.id, { type, by: 'team' });
   redirect(back({ notice: `Document ${slot.n} (${slot.title}) uploaded${verified ? ' and marked as verified' : ''}.` }));
 }
@@ -160,4 +168,42 @@ export async function purgeDocumentsNow() {
   const n = await purgeExpiredDocuments();
   await audit(db, actor.id, 'document.purged', 'platform', 'documents', { removed: n });
   redirect(url('/admin/platform', { notice: n ? `${n} expired ${n === 1 ? 'document was' : 'documents were'} deleted.` : 'No documents are past their retention date.' }));
+}
+
+/* ---------- The face and name the registration desk is shown ---------- */
+// Done by the event team (document.review) or hotel reception (document.original): the people who may open the original anyway.
+
+async function deskDoc(formData) {
+  const user = await requireUser();
+  const id = str(formData, 'id');
+  const d = isUuid(id) ? await db.one('select id, event_id, doc_type, kind, mime from guest_documents where id = $1', [id]) : null;
+  if (!d || !((await can(user.id, 'document.review', d.event_id)) || (await can(user.id, 'document.original', d.event_id)))) redirect('/forbidden');
+  return { user, d, back: (p) => url(`/documents/${d.id}/mark`, p) };
+}
+const json = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+
+// Save the boxes drawn on the document: the face (needed) and, if wanted, the strip with the printed name.
+export async function saveDeskView(formData) {
+  const { user, d, back } = await deskDoc(formData);
+  if (!isImageMime(d.mime) || !isPhotoId(d)) redirect(back({ error: 'Only a photo or scan (JPG or PNG) of a document with a picture on it can be cut for the desk.' }));
+  const face = cleanFace(json(str(formData, 'face')));
+  if (!face) redirect(back({ error: 'Please draw a box around the face. It cannot cover most of the document.' }));
+  const rawName = str(formData, 'name');
+  const name = rawName ? cleanName(json(rawName)) : null;
+  if (rawName && !name) redirect(back({ error: 'The name strip is too big. Draw a thin box around just the printed name.' }));
+  await db.query(
+    `update guest_documents set desk_face = $2::jsonb, desk_name = $3::jsonb, desk_source = 'manual', desk_checked_at = now(), desk_by = $4 where id = $1`,
+    [d.id, JSON.stringify(face), name ? JSON.stringify(name) : null, user.id]
+  );
+  await audit(db, user.id, 'document.desk_marked', 'event', d.event_id, { document: d.id, source: 'manual', name: !!name });
+  redirect(back({ notice: 'Saved. From now on the registration desk sees only the part you marked' + (name ? ' and the name strip.' : '.') }));
+}
+
+// Throw away what was marked and let the server look for the face again.
+export async function searchDeskFace(formData) {
+  const { user, d, back } = await deskDoc(formData);
+  await db.query(`update guest_documents set desk_face = null, desk_name = null, desk_source = null, desk_checked_at = null, desk_by = null where id = $1`, [d.id]);
+  const found = isImageMime(d.mime) ? await autoFindFace(d.id, 25000) : null;
+  await audit(db, user.id, 'document.desk_marked', 'event', d.event_id, { document: d.id, source: 'auto', found: !!found });
+  redirect(back(found ? { notice: 'A face was found. Check the box below and adjust it if needed.' } : { error: 'No face could be found on this document. Draw the box by hand.' }));
 }

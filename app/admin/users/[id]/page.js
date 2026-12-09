@@ -6,7 +6,7 @@ import * as A from '@/app/actions/admin.js';
 import { assignClientPerson, removeClientMember } from '@/app/actions/clients.js';
 import { guard } from '@/lib/guard.js';
 import { db } from '@/lib/db.js';
-import { VISIBLE_ROLES } from '@/lib/catalog.js';
+import { VISIBLE_ROLES, scopeLabel } from '@/lib/catalog.js';
 import { fmt, isUuid } from '@/lib/format.js';
 import { clientChoices, clientFilter, userRoles } from '@/lib/permissions.js';
 import { canManageUser } from '@/lib/clients.js';
@@ -124,8 +124,8 @@ export default async function UserDetail({ params, searchParams }) {
           <form action={A.addMembership} style={{ marginTop: 12, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
             <input type="hidden" name="user_id" value={u.id} />
             <div className="form-grid">
-              <div><label htmlFor="m_role">Add a role</label><select id="m_role" name="role">{roleChoices.map((r) => <option key={r.id} value={r.key}>{r.name} ({r.scope === 'event' ? 'one event' : 'organisation'})</option>)}</select></div>
-              <div><label htmlFor="m_event">Event (one-event roles)</label><select id="m_event" name="event_id" defaultValue=""><option value="">–</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>
+              <div><label htmlFor="m_role">Add a role</label><select id="m_role" name="role">{roleChoices.map((r) => <option key={r.id} value={r.key}>{r.name} ({scopeLabel(r)})</option>)}</select></div>
+              <div><label htmlFor="m_event">Event (one-event roles; empty gives Hotel reception a whole client)</label><select id="m_event" name="event_id" defaultValue=""><option value="">–</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>
               {clients.length > 1 ? <div><label htmlFor="m_client">Client (organisation roles)</label><select id="m_client" name="client_id" defaultValue={clients.find((c) => c.is_default)?.id || ''}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
                 : clients.length === 1 ? <input type="hidden" name="client_id" value={clients[0].id} /> : null}
             </div>

@@ -5,7 +5,7 @@ import { guard } from '@/lib/guard.js';
 import { isPlatformUser, userRoles } from '@/lib/permissions.js';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
-import { PERMISSIONS, LOCKED_ROLES, SUPER_ONLY, VISIBLE_ROLES } from '@/lib/catalog.js';
+import { PERMISSIONS, LOCKED_ROLES, SUPER_ONLY, VISIBLE_ROLES, FLEXIBLE_ROLES } from '@/lib/catalog.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +36,7 @@ export default async function RolesPage({ searchParams }) {
           <table className="matrix tbl-pad">
             <thead>
               <tr><th style={{ minWidth: 300 }}>Permission</th>{roles.map((r) => (
-                <th key={r.id}>{r.name}<div style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: '#9aa0bb' }}>{r.scope === 'event' ? 'One event' : 'Organisation'} · {r.people} {r.people === 1 ? 'person' : 'people'}</div></th>
+                <th key={r.id}>{r.name}<div style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: '#9aa0bb' }}>{FLEXIBLE_ROLES.includes(r.key) ? 'Event or client' : r.scope === 'event' ? 'One event' : 'Organisation'} · {r.people} {r.people === 1 ? 'person' : 'people'}</div></th>
               ))}</tr>
             </thead>
             <tbody>

@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
-const DEMO = [['Super Admin', 'superadmin'], ['Admin', 'admin'], ['Registration desk', 'reception'], ['Photographer', 'photographer'], ['Intern', 'intern'], ['Guest', 'attendee']];
+const DEMO = [['Super Admin', 'superadmin'], ['Admin', 'admin'], ['Registration desk', 'reception'], ['Hotel reception', 'hotelreception'], ['Photographer', 'photographer'], ['Intern', 'intern'], ['Guest', 'attendee']];
 
 export default async function LoginPage({ searchParams }) {
   const sp = await searchParams;

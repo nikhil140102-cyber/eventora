@@ -8,6 +8,7 @@ import { db } from '@/lib/db.js';
 import { fmt, whereText } from '@/lib/format.js';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60; // finding a face on an ID can take a while the first time
 
 export default async function PortalHome() {
   const user = await requireUser();

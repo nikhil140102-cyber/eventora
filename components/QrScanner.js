@@ -4,8 +4,10 @@ import { useRouter } from 'next/navigation';
 
 // Scan a guest's QR pass with the camera, or type / use a handheld scanner (it types the code and presses Enter).
 // One pass at a time: the first code read stops the camera and opens a pop-up with the result. Press Done, then Start camera for the next pass.
-// When the person at the desk may check IDs (idCheck) and the guest has an ID picture on file, the pop-up shows that picture and does NOT check the guest in yet:
+// When the person at the desk may check IDs (idCheck) and the guest has an ID on file, the pop-up does NOT check the guest in yet:
 // the desk looks at the person, then taps "Face matches" (checks them in) or "Does not match" (does not check them in, and the report is kept in the audit log).
+// What the pop-up shows depends on the answer's "view": "desk" is only the face cut out of the ID (plus the registered name, and a thin strip with the printed name when one was marked);
+// "original" (hotel reception) is the document as uploaded. The registration desk never receives the original.
 // Uses the browser's own QR reader when it has one; otherwise the small reader in /vendor/jsQR.js if that file is there.
 export default function QrScanner({ slug, scan, confirm, idCheck }) {
   const router = useRouter();
@@ -115,7 +117,9 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
 
   const tone = !result ? '' : result.kind === 'arrived' ? 'scan-ok' : result.kind === 'already' ? 'scan-warn' : result.kind === 'verify' ? 'scan-verify' : 'scan-bad';
   const headline = (r) => (r.name ? r.name : r.kind === 'invalid' ? 'Not a valid pass' : 'Pass not accepted');
-  const status = (r) => (r.kind === 'arrived' ? (r.matched ? 'Checked in. Face matched with the ID.' : r.noId ? 'Checked in. No ID picture was on file.' : 'Checked in') : r.message);
+  const status = (r) => (r.kind === 'arrived'
+    ? (r.matched ? 'Checked in. Face matched with the ID.' : r.noId ? 'Checked in. No ID picture was on file.' : r.noPicture ? 'Checked in. The ID on file has no picture the desk can use, so there was nothing to match.' : 'Checked in')
+    : r.message);
   const doc = result && result.kind === 'verify' ? result.docs[Math.min(docNo, result.docs.length - 1)] : null;
   return (
     <>
@@ -129,19 +133,40 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
           </div>
           {doc ? (
             <div className="idcheck">
-              <div className="idcheck-pic">
-                {doc.mime === 'application/pdf'
-                  ? <iframe src={`/documents/${doc.id}`} title={`ID: ${doc.label}`} />
-                  : <img src={`/documents/${doc.id}`} alt={`ID picture of ${result.name}: ${doc.label}`} />}
-              </div>
-              <div className="idcheck-meta">
-                <span>{doc.label}</span>
-                {result.docs.length > 1 ? (
-                  <span className="idcheck-tabs">{result.docs.map((d, i) => <button type="button" key={d.id} className={i === docNo ? 'on' : ''} onClick={() => setDocNo(i)}>{d.label}</button>)}</span>
-                ) : null}
-                <a href={`/documents/${doc.id}`} target="_blank" rel="noreferrer">Open larger</a>
-              </div>
-              <p className="idcheck-ask">Look at the person in front of you and at the photo on the ID. Is it the same person?</p>
+              {doc.view === 'original' ? (
+                <>
+                  <div className="idcheck-pic">
+                    {doc.mime === 'application/pdf'
+                      ? <iframe src={`/documents/${doc.id}`} title={`ID: ${doc.label}`} />
+                      : <img src={`/documents/${doc.id}`} alt={`ID document of ${result.name}: ${doc.label}`} />}
+                  </div>
+                  <div className="idcheck-meta">
+                    <span>{doc.label}</span>
+                    {result.docs.length > 1 ? (
+                      <span className="idcheck-tabs">{result.docs.map((d, i) => <button type="button" key={d.id} className={i === docNo ? 'on' : ''} onClick={() => setDocNo(i)}>{d.label}</button>)}</span>
+                    ) : null}
+                    <a href={`/documents/${doc.id}`} target="_blank" rel="noreferrer">Open larger</a>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="idcheck-pic idcheck-face">
+                    <img src={`/documents/${doc.id}/desk?part=face`} alt={`Face from the ID of ${result.name}`} />
+                  </div>
+                  <div className="idcheck-meta">
+                    <span>{doc.label}: face only</span>
+                    {result.docs.length > 1 ? (
+                      <span className="idcheck-tabs">{result.docs.map((d, i) => <button type="button" key={d.id} className={i === docNo ? 'on' : ''} onClick={() => setDocNo(i)}>{d.label}</button>)}</span>
+                    ) : null}
+                  </div>
+                  <div className="idcheck-name">
+                    <span className="muted small">Name</span>
+                    <b>{result.name}</b>
+                    {doc.hasName ? <img src={`/documents/${doc.id}/desk?part=name`} alt="Name as printed on the ID" /> : null}
+                  </div>
+                </>
+              )}
+              <p className="idcheck-ask">{doc.view === 'original' ? 'Look at the person in front of you and at the photo on the ID. Is it the same person?' : 'Look at the person in front of you and at the face from the ID. Is it the same person? The rest of the ID is not shown at this desk.'}</p>
               <div className="modal-actions idcheck-actions">
                 <button type="button" className="danger" disabled={deciding} onClick={() => decide('mismatch')}>Does not match</button>
                 <button type="button" disabled={deciding} onClick={() => decide('matched')}>Face matches, check in</button>
@@ -155,7 +180,7 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
       </div>
     ) : null}
     <div className="card scan-card no-print">
-      <div className="toolbar"><b>Scan a QR pass</b><span className="muted small">Scan one pass at a time. After each scan the camera closes and a pop-up shows the result; press Done, then Start camera for the next one.{idCheck ? ' When the guest has uploaded an ID, its picture opens in the pop-up. Compare the face, then tap "Face matches" to check them in.' : ''}</span></div>
+      <div className="toolbar"><b>Scan a QR pass</b><span className="muted small">Scan one pass at a time. After each scan the camera closes and a pop-up shows the result; press Done, then Start camera for the next one.{idCheck ? ' When the guest has uploaded an ID, the face from it opens in the pop-up (nothing else of the ID). Compare the face, then tap "Face matches" to check them in.' : ''}</span></div>
       <div className="scan-grid">
         <div>
           <div className="scan-view" hidden={!on}><video ref={video} muted playsInline /><i className="scan-frame" /></div>
@@ -181,7 +206,7 @@ export default function QrScanner({ slug, scan, confirm, idCheck }) {
             </div>
           ) : <div className="scan-result muted">The last scan shows here.</div>}
           {recent.length ? (
-            <ul className="scan-recent">{recent.map((r, i) => <li key={i}><span className={r.ok ? (r.kind === 'already' ? 'dot warn' : 'dot ok') : 'dot bad'} /> <b>{r.name || 'Unknown pass'}</b> <span className="muted small">{r.at} · {r.kind === 'arrived' ? (r.matched ? 'in, face matched' : 'in') : r.kind === 'already' ? 'already in' : r.kind === 'mismatch' ? 'face did not match' : 'refused'}</span></li>)}</ul>
+            <ul className="scan-recent">{recent.map((r, i) => <li key={i}><span className={r.ok ? (r.kind === 'already' ? 'dot warn' : 'dot ok') : 'dot bad'} /> <b>{r.name || 'Unknown pass'}</b> <span className="muted small">{r.at} · {r.kind === 'arrived' ? (r.matched ? 'in, face matched' : r.noPicture ? 'in, no usable ID picture' : 'in') : r.kind === 'already' ? 'already in' : r.kind === 'mismatch' ? 'face did not match' : 'refused'}</span></li>)}</ul>
           ) : null}
         </div>
       </div>
