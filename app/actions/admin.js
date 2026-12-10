@@ -13,6 +13,7 @@ import { audit } from '@/lib/audit.js';
 import { hashPassword, randomPassword } from '@/lib/passwords.js';
 import { issueTemporaryLogin, setChosenPassword } from '@/lib/credentials.js';
 import { registerAttendee } from '@/lib/registration.js';
+import { createGuestLogin, createLoginsFor } from '@/lib/guestlogins.js';
 import { MERGE_ANSWERS, extraQuestions, readExtra } from '@/lib/formextra.js';
 import { appUrl, sendEmail, sendTemplate } from '@/lib/mail.js';
 import { runMailTest } from '@/lib/mailtest.js';
@@ -306,22 +307,67 @@ const notesKeep = (f) => (f.has('food_notes') ? foodNotesOf(f) : null);
 
 export async function addGuest(formData) {
   const e = await eventById(str(formData, 'event_id'));
-  await guard('guest.manage', e.id);
+  const actor = await guard('guest.manage', e.id);
   const name = str(formData, 'full_name');
   const email = str(formData, 'email').toLowerCase();
   if (!name) redirect(back(e, formData, { error: 'Please enter the guest name.' }));
   if (email && !isEmail(email)) redirect(back(e, formData, { error: 'That guest email does not look right.' }));
   const ex = readExtra(await extraQuestions(e.id), formData);
+  const status = GUEST_STATUS.includes(str(formData, 'status')) ? str(formData, 'status') : 'invited';
+  // A password typed (or made with Random) on the form is used for the new login. Checked before anything is saved, like on the registration form.
+  const wantLogin = formData.get('create_login') === 'on' && !!email && status !== 'not_attended';
+  const typed = wantLogin && formData.get('password') ? String(formData.get('password')) : '';
+  if (typed) {
+    if (!(await can(actor.id, 'registration.resend_login', e.id))) redirect(back(e, formData, { error: 'You do not have permission to set a login password.' }));
+    if (typed.length < 8) redirect(back(e, formData, { error: 'The password must be at least 8 characters.' }));
+  }
   await db.query(
     `insert into guests (event_id, full_name, company, email, phone, status, designation, invited_by, side, needs_cab, absence_reason, diet, food_notes, answers)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)`,
-    [e.id, name, str(formData, 'company'), email, str(formData, 'phone').slice(0, 40), GUEST_STATUS.includes(str(formData, 'status')) ? str(formData, 'status') : 'invited', ...guestExtras(formData), dietOf(formData), foodNotesOf(formData), JSON.stringify(ex.set)]
+    [e.id, name, str(formData, 'company'), email, str(formData, 'phone').slice(0, 40), status, ...guestExtras(formData), dietOf(formData), foodNotesOf(formData), JSON.stringify(ex.set)]
   );
-  redirect(back(e, formData, { notice: 'Guest added.' }));
+  // With "Create an attendee login" ticked (the default on the form) the person also gets an attendee account and a confirmed
+  // registration for this event, so they have a dashboard and the Email tab reaches them. No email is sent from here.
+  let more = '';
+  if (wantLogin) {
+    if (!(await can(actor.id, 'registration.manage', e.id))) {
+      more = ' No login was made, because you do not have permission to register people.';
+    } else {
+      let made = null;
+      try {
+        made = await createGuestLogin(await db.one('select * from events where id = $1', [e.id]), { full_name: name, email, phone: str(formData, 'phone').slice(0, 40), company: str(formData, 'company'), designation: str(formData, 'designation').slice(0, 80), status }, actor.id, typed);
+      } catch (err) {
+        made = { error: 'something went wrong' };
+      }
+      more = made.error ? ` The login could not be made (${made.error}). Use "Create logins" on this tab to try again.`
+        : made.already ? ' They already have a login for this event.'
+        : made.typed ? ' An attendee login was created with the password you set (shown in the Password column). Nothing was emailed.'
+        : made.kept ? ' An attendee login was created. They already had an account, so their password was not changed. Nothing was emailed.'
+        : ' An attendee login was created. Nothing was emailed: send their login from the Email tab when you are ready.';
+    }
+  }
+  redirect(back(e, formData, { notice: `Guest added.${more}` }));
+}
+
+// Makes a login and a confirmed registration for every guest or host on the list who has an email but none yet (imported or added
+// before logins were made automatic). Does one batch per click; press again for the rest. Nothing is emailed.
+export async function createGuestLogins(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('guest.manage', e.id);
+  if (!(await can(actor.id, 'registration.manage', e.id))) redirect(back(e, formData, { error: 'You do not have permission to register people.' }));
+  const side = ['guest', 'host'].includes(str(formData, 'side')) ? str(formData, 'side') : '';
+  const event = await db.one('select * from events where id = $1', [e.id]);
+  const r = await createLoginsFor(event, actor.id, side);
+  const parts = [];
+  if (r.made) parts.push(`${r.made} ${r.made === 1 ? 'login' : 'logins'} created`);
+  if (r.already) parts.push(`${r.already} already had one`);
+  if (r.left) parts.push(`${r.left} more still to do: press the button again`);
+  if (r.failed) redirect(back(e, formData, { error: `${r.failed} could not be made (${r.firstError}).${parts.length ? ` ${parts.join(', ')}.` : ''}` }));
+  redirect(back(e, formData, { notice: parts.length ? `${parts.join(', ')}. Nothing was emailed.` : 'Everyone on this list with an email already has a login.' }));
 }
 export async function updateGuest(formData) {
   const e = await eventById(str(formData, 'event_id'));
-  await guard('guest.manage', e.id);
+  const actor = await guard('guest.manage', e.id);
   const id = str(formData, 'id');
   const name = str(formData, 'full_name');
   const email = str(formData, 'email').toLowerCase();
@@ -329,13 +375,49 @@ export async function updateGuest(formData) {
   if (!isUuid(id) || !name) redirect(back(e, formData, { error: 'A guest needs a name.' }));
   if (email && !isEmail(email)) redirect(back(e, formData, { error: 'That guest email does not look right.' }));
   if (!GUEST_STATUS.includes(status)) redirect(back(e, formData, { error: 'Invalid guest status.' }));
+  // Login options in the row's edit window: tick "Create an attendee login", and/or type a password for it (typing one also makes the login).
+  const typedPw = formData.get('new_password') ? String(formData.get('new_password')) : '';
+  const makeLogin = formData.get('create_login') === 'on' || !!typedPw;
+  if (makeLogin) {
+    if (!email) redirect(back(e, formData, { error: 'A login needs an email address.' }));
+    if (!(await can(actor.id, 'registration.manage', e.id))) redirect(back(e, formData, { error: 'You do not have permission to register people.' }));
+    if (typedPw && !(await can(actor.id, 'registration.resend_login', e.id))) redirect(back(e, formData, { error: 'You do not have permission to set a login password.' }));
+    if (typedPw && typedPw.length < 8) redirect(back(e, formData, { error: 'The password must be at least 8 characters.' }));
+  }
   const ex = readExtra(await extraQuestions(e.id), formData);
   await db.query(
     `update guests set full_name=$3, company=$4, email=$5, phone=$7, status=$6, designation=$8, invited_by=$9, side=$10, needs_cab=$11, absence_reason=$12, diet=coalesce($13, diet), food_notes=coalesce($14, food_notes),
             answers = ${MERGE_ANSWERS('answers', '$15', '$16')} where id=$1 and event_id=$2`,
     [id, e.id, name, str(formData, 'company'), email, status, str(formData, 'phone').slice(0, 40), ...guestExtras(formData), dietKeep(formData), notesKeep(formData), JSON.stringify(ex.clear), JSON.stringify(ex.set)]
   );
-  redirect(back(e, formData, { notice: 'Guest saved.' }));
+  let more = '';
+  if (makeLogin) {
+    const event = await db.one('select * from events where id = $1', [e.id]);
+    const reg = await db.one('select r.user_id, r.status from registrations r join users u on u.id = r.user_id where r.event_id = $1 and lower(u.email) = $2', [e.id, email]);
+    if (!reg) {
+      let made;
+      try {
+        made = await createGuestLogin(event, { full_name: name, email, phone: str(formData, 'phone').slice(0, 40), company: str(formData, 'company'), designation: str(formData, 'designation').slice(0, 80), status }, actor.id, typedPw);
+      } catch (err) {
+        made = { error: 'something went wrong' };
+      }
+      more = made.error ? ` The login could not be made (${made.error}).`
+        : made.already ? ' They already have a login for this event.'
+        : made.typed ? ' An attendee login was created with the password you set.'
+        : made.kept ? ' An attendee login was created. They already had an account, so their password was not changed.'
+        : ' An attendee login was created. Nothing was emailed.';
+    } else if (!typedPw) {
+      more = ' They already have a login for this event.';
+    } else if (!(await isGuestOnly(reg.user_id))) {
+      more = ' Their password was not changed: they are part of the team, so it is managed from the Users page.';
+    } else if (!['confirmed', 'attended'].includes(reg.status)) {
+      more = ` Their password was not set: their registration is ${reg.status}, and a login is issued when it is confirmed.`;
+    } else {
+      await issueGuestAccess(event, reg.user_id, { password: typedPw });
+      more = ' Password set. It is shown in the Password column.';
+    }
+  }
+  redirect(back(e, formData, { notice: `Guest saved.${more}` }));
 }
 // Pickup and drop details for the cab list.
 export async function updateCabDetails(formData) {

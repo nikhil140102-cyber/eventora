@@ -68,7 +68,7 @@ r = d.post(E + '/contacts', {'id': cid, 'name': 'Priya'}, {'phone': '+91 99999 1
 check('B11 edit contact', 'Contact saved' in d.loc(r) and '+91 99999 11111' in d.get(E + '/contacts').text, d.loc(r))
 # guests
 check('B12 bad guest email rejected', 'does not look right' in d.loc(d.post(E + '/guests', ['full_name', 'company', 'email'], {'full_name': 'G', 'email': 'nope'})))
-d.post(E + '/guests', ['full_name', 'company', 'email'], {'full_name': 'Guest One', 'company': 'GuestCo', 'email': 'g1@example.test'})
+d.post(E + '/guests', ['full_name', 'company', 'email'], {'full_name': 'Guest One', 'company': 'GuestCo', 'email': 'g1@example.test', 'create_login': ''})  # since patch 33 the form's login box is ticked; this test needs a guest with no registration
 gid = re.search(r'name="id" value="([0-9a-f-]+)"', d.get(E + '/guests').text).group(1)
 r = d.post(E + '/guests', {'id': gid, 'full_name': 'Guest One'}, {'company': 'NewCo', 'status': 'confirmed'})
 check('B13 edit guest', 'Guest saved' in d.loc(r) and 'NewCo' in d.get(E + '/guests').text, d.loc(r))

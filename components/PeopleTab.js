@@ -8,6 +8,39 @@ import { db } from '@/lib/db.js';
 import ExtraInput from '@/components/ExtraInput.js';
 import { extraQuestions } from '@/lib/formextra.js';
 import { eventFeatures } from '@/lib/features.js';
+import { guestsWithoutLogin } from '@/lib/guestlogins.js';
+import { loginInfo } from '@/lib/guestaccess.js';
+import PasswordInput from '@/components/PasswordInput.js';
+
+// The last column: whether this person has an attendee login (a registration) for the event, the password when the team knows it
+// (only for people who may see passwords), and, in the row's edit window, the boxes to make a login or set a password.
+function LoginCell({ g, u, fid, manage, canReg, canPw }) {
+  const email = String(g.email || '').trim().toLowerCase();
+  let state;
+  if (!email) state = <span className="muted">No email</span>;
+  else if (!u) state = <span className="muted">No login yet</span>;
+  else state = u.status === 'confirmed' || u.status === 'attended' ? 'Has a login' : `Registered (${u.status})`;
+  const confirmed = u && (u.status === 'confirmed' || u.status === 'attended');
+  const li = u && confirmed ? loginInfo(u, u.status) : null;
+  const pw = canPw && li ? li.pw : null;
+  const note = u && confirmed && !pw ? (u.is_team ? 'Team account' : u.must_change_password ? 'Temporary password: send it from the Email tab' : li.note) : '';
+  // Making a login registers the person (registration.manage); setting a password on an existing login only needs the password permission.
+  const canEdit = manage && email && !(u && u.is_team) && (!u || confirmed);
+  const showBox = canEdit && !u && canReg;
+  const showPw = canEdit && canPw && (u || canReg);
+  return (
+    <td className="pw-cell">
+      <div className="small" data-login>{state}</div>
+      {pw ? <code title="The password this person logs in with">{pw}</code> : note ? <div className="muted xs">{note}</div> : null}
+      {showBox || showPw ? (
+        <div className="pw-fields">
+          {showBox ? <input form={fid} type="checkbox" name="create_login" aria-label="Create an attendee login" /> : null}
+          {showPw ? <input form={fid} name="new_password" data-label="Set a password (at least 8 characters)" placeholder="Leave empty to keep it" autoComplete="off" spellCheck={false} /> : null}
+        </div>
+      ) : null}
+    </td>
+  );
+}
 
 // Shared by the Guests tab (side="guest") and the Hosts tab (side="host"): same table, same actions, filtered by type.
 export default async function PeopleTab({ params, searchParams, side = 'guest' }) {
@@ -17,8 +50,21 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
   const sp = await searchParams;
   const { event: e, user } = await loadAdminEvent(slug, 'guest.view');
   const manage = await can(user.id, 'guest.manage', e.id);
+  // Making a login also registers the person, so it needs the registration permission as well.
+  const canLogin = manage && (await can(user.id, 'registration.manage', e.id));
   const everyone = await db.rows('select * from guests where event_id = $1 order by side, full_name', [e.id]);
   const guests = everyone.filter((g) => g.side === side);
+  // Seeing and setting passwords is its own permission (the same one the Registrations tab uses).
+  const canPw = await can(user.id, 'registration.resend_login', e.id);
+  // Who already has a login for this event (a registration), by email, and who has an email but none yet.
+  const regs = await db.rows(
+    `select lower(u.email) as email, r.status, u.board_password_enc, u.must_change_password,
+            exists (select 1 from memberships m join roles ro on ro.id = m.role_id where m.user_id = u.id and ro.key <> 'attendee') as is_team
+       from registrations r join users u on u.id = r.user_id where r.event_id = $1`,
+    [e.id]
+  );
+  const regOf = new Map(regs.map((r) => [r.email, r]));
+  const missing = canLogin ? await guestsWithoutLogin(e.id, side) : [];
   // The questions this event added to its registration form become columns here and boxes in the add form.
   const extra = await extraQuestions(e.id);
   // Food preference and allergy notes belong to the Meals module: they show here only while Meals is on for the event.
@@ -45,7 +91,7 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
       <div className="card tight">
         <div className="toolbar"><b>{isHost ? 'Host list' : 'Guest list'}</b><span className="muted small">{isHost ? `${guests.length} ${guests.length === 1 ? 'host' : 'hosts'} from your side.` : `${guests.length} invited guests. Registered attendees are added to the attendee guest list automatically.`}</span><a className="btn small secondary" style={{ marginTop: 0, marginLeft: 'auto' }} href={`/admin/events/${e.slug}/passes?side=${side}`}>Check-in passes (QR)</a>{isHost ? null : <a className="btn small" style={{ marginTop: 0 }} href={`/admin/events/${e.slug}/boards`}>Guest boards (login)</a>}</div>
         <div className="scroll-x"><table className={`tbl-pad guest-tbl sticky-first wide-tbl${extra.length ? ' has-extra' : ''}`}>
-          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {guests.map((g) => {
               const fid = `g-${g.id}`;
@@ -66,7 +112,7 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
                   ) : null}
                   {extra.map((f) => <td key={f.field_key}><ExtraInput f={f} form={fid} value={g.answers?.[f.field_key]?.value || ''} disabled={!manage} /></td>)}
                   <td><select form={fid} name="status" defaultValue={g.status} disabled={!manage}>{STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
-                  
+                  <LoginCell g={g} u={regOf.get(String(g.email || '').trim().toLowerCase())} fid={fid} manage={manage} canReg={canLogin} canPw={canPw} />
                   <td className="sticky-act">{manage ? (
                     <div className="stack">
                       {manage ? <form id={fid} action={A.updateGuest}><Hid eventId={e.id} tab={tab} id={g.id} /><RowEdit /></form> : null}
@@ -79,6 +125,13 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
         </table></div>
         {guests.length === 0 ? <div className="empty">{isHost ? 'No hosts yet.' : 'No guests yet.'}</div> : null}
       </div>
+      {canLogin && missing.length > 0 ? (
+        <form action={A.createGuestLogins} className="card tight">
+          <Hid eventId={e.id} tab={tab} />
+          <input type="hidden" name="side" value={side} />
+          <div className="toolbar"><b>{missing.length} {missing.length === 1 ? (isHost ? 'host has' : 'guest has') : (isHost ? 'hosts have' : 'guests have')} an email but no login</b><span className="muted small">A login gives them an attendee dashboard and puts them on the Email tab's Registered people list. Nothing is emailed.</span><button className="small" style={{ marginTop: 0, marginLeft: 'auto' }}>Create logins ({missing.length})</button></div>
+        </form>
+      ) : null}
       {manage ? (
         <form action={A.addGuest} className="card">
           <h2>{isHost ? 'Add a host' : 'Add a guest'}</h2>
@@ -100,6 +153,18 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
             ) : null}
             <div><label className="tog"><input type="checkbox" name="needs_cab" /><i /> Needs a cab</label></div>
             {extra.map((f) => <div key={f.field_key}><label htmlFor={`g_x_${f.field_key}`}>{f.label}</label><ExtraInput f={f} id={`g_x_${f.field_key}`} /></div>)}
+            {canLogin ? (
+              <div className="span-2">
+                <label className="tog"><input type="checkbox" name="create_login" defaultChecked /><i /> Create an attendee login</label>
+                {canPw ? (
+                  <div style={{ marginTop: 10 }}>
+                    <label htmlFor="g_pw">Password for their login</label>
+                    <PasswordInput id="g_pw" placeholder="Optional. Empty makes a temporary one" />
+                  </div>
+                ) : null}
+                <div className="muted small" style={{ marginTop: 6 }}>With an email, {isHost ? 'the host' : 'the guest'} gets an attendee account and a confirmed registration for this event, so they have a dashboard and the Email tab can reach them. {canPw ? 'A password you type (or make with Random) is used as it is and shown in the Password column. Left empty, they get a temporary one that you send from the Email tab. ' : ''}Nothing is emailed now.</div>
+              </div>
+            ) : null}
           </div>
           <button>{isHost ? 'Add host' : 'Add guest'}</button>
         </form>

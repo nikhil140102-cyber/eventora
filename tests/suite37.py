@@ -42,7 +42,8 @@ def add_reg(path,name,mail,status='confirmed'):
     return al.post(path+'/registrations',['event_id','email','full_name'],d)
 def add_person(path,**kw):
     f=[x for x in al.forms(path+'/guests') if {'full_name','company','email'}<=set(x[1]) and 'id' not in x[1] and 'guest_id' not in x[1]][0]
-    return al.s.post(B+path+'/guests',files={f[0]:(None,''),**{k:(None,str(v)) for k,v in {**f[1],**kw}.items()}},allow_redirects=False)
+    # since patch 33 the form's "Create an attendee login" box is ticked; these tests are about people with no account, so leave it out
+    return al.s.post(B+path+'/guests',files={f[0]:(None,''),**{k:(None,str(v)) for k,v in {**f[1],**kw}.items() if k!='create_login'}},allow_redirects=False)
 def send(subject,body,path=E,**kw):
     d={'subject':subject,'body':body,'mode':'send','group':'everyone','extra':'','template':''}; d.update(kw)
     return al.post(path+'/email',['event_id','subject'],d)

@@ -52,7 +52,8 @@ OID=[x for x in ot.forms(EO+'/email') if 'subject' in x[1]][0][1]['event_id']
 
 def add_person(**kw):
     f=[x for x in al.forms(E+'/guests') if {'full_name','company','email'}<=set(x[1]) and 'id' not in x[1] and 'guest_id' not in x[1]][0]
-    return al.s.post(B+E+'/guests',files={f[0]:(None,''),**{k:(None,str(v)) for k,v in {**f[1],**kw}.items()}},allow_redirects=False)
+    # since patch 33 the form's "Create an attendee login" box is ticked; these tests are about people who are only on the guest list, so leave it out
+    return al.s.post(B+E+'/guests',files={f[0]:(None,''),**{k:(None,str(v)) for k,v in {**f[1],**kw}.items() if k!='create_login'}},allow_redirects=False)
 for n,e,side in (('Ravi Kumar','ravi.m@example.test','guest'),('Meera Shah','meera.m@example.test','guest'),('Hari Host','hari.m@example.test','host'),('Zed Nobody','zed.m@example.test','guest')):
     r=add_person(full_name=n,company='MailCo',email=e,side=side,diet='veg')
     T('person added: '+n,'error' not in al.loc(r).lower(),al.loc(r))

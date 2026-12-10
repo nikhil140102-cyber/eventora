@@ -64,7 +64,7 @@ code,note=pwcell(sa,ea)
 T('Password column: temporary login emailed', code is None and 'Temporary login emailed' in note, (code,note))
 rowhtml=row_chunk(sa,ea)
 T('the edit window has the three password controls with clear labels', 'data-label="Set a password (at least 8 characters)"' in rowhtml and 'aria-label="Make a random password instead"' in rowhtml and 'aria-label="Email them the login"' in rowhtml, rowhtml[rowhtml.find('pw-cell'):rowhtml.find('pw-cell')+900])
-T('Guests tab has no password controls', 'new_password' not in sa.get(D+'/guests').text)
+T('Guests tab has its own Password column since patch 33 (the Registrations tab column is unchanged)', '<th>Password</th>' in sa.get(D+'/guests').text.replace('<!-- -->',''))
 
 # ================= B. the edit window
 r=rowpost(sa,ea,new_password='abc1234'); T('a password shorter than 8 is refused', 'at least 8' in sa.loc(r), sa.loc(r))
