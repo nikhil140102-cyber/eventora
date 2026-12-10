@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
 const GROUPS = [
-  ['all', 'Everyone registered (not cancelled or rejected)', `r.status not in ('cancelled','rejected')`],
+  ['all', 'Registered people only (not cancelled or rejected)', `r.status not in ('cancelled','rejected')`],
   ['confirmed', 'Confirmed', `r.status = 'confirmed'`],
   ['pending', 'Pending', `r.status = 'pending'`],
   ['waitlisted', 'Waitlisted', `r.status = 'waitlisted'`],
@@ -22,6 +22,13 @@ const GROUPS = [
   ['rejected', 'Rejected', `r.status = 'rejected'`],
   ['no_documents', 'People with no ID document yet', `r.status in ('confirmed','attended') and not exists (select 1 from guest_documents d where d.registration_id = r.id)`],
 ];
+// Counts people by email, so someone who is registered and also on the guest list counts once.
+const EVERYONE_SQL = `select count(*)::int as n from (
+    select lower(u.email) as em from registrations r join users u on u.id = r.user_id where r.event_id = $1 and u.status = 'active' and r.status not in ('cancelled','rejected')
+    union
+    select lower(btrim(g.email)) from guests g where g.event_id = $1 and btrim(g.email) <> ''
+  ) x`;
+const SEND_TO = ['everyone', 'hosts', 'guests', 'none', ...GROUPS.map(([k]) => k)];
 const FIELDS = ['name', 'email', 'company', 'event', 'date', 'venue', 'join_link', 'status', 'password', 'expires', 'login_url', 'register_url', 'forgot_url', 'review_url'];
 const PLAN = Object.keys(PLAN_HELP);
 // When a scheduled message goes out, counted back from the event's first day.
@@ -35,10 +42,12 @@ export default async function EmailTab({ params, searchParams }) {
   const tz = e.timezone || 'Asia/Kolkata';
   const today = todayIn(tz);
   const eventDay = e.starts_at ? todayIn(tz, e.starts_at) : null;
-  const [templates, counts, guestCount, queue, failedMails, jobs] = await Promise.all([
+  const [templates, counts, guestCount, everyoneCount, hostCount, queue, failedMails, jobs] = await Promise.all([
     db.rows(`select key, description, subject, body from email_templates order by (key like 'bulk\\_%') desc, key`),
     Promise.all(GROUPS.map(async ([k, , cond]) => [k, (await db.one(`select count(*)::int as n from registrations r join users u on u.id = r.user_id where r.event_id = $1 and u.status = 'active' and ${cond}`, [e.id])).n])),
-    db.one(`select count(*)::int as n from guests where event_id = $1 and email <> ''`, [e.id]),
+    db.one(`select count(*)::int as n from guests where event_id = $1 and btrim(email) <> ''`, [e.id]),
+    db.one(EVERYONE_SQL, [e.id]),
+    db.one(`select count(*)::int as n from guests where event_id = $1 and side = 'host' and btrim(email) <> ''`, [e.id]),
     queueCounts(e.id),
     db.rows(`select id, to_email, subject, error, created_at from email_log where event_id = $1 and status = 'failed' and created_at > now() - interval '7 days' order by created_at desc limit 20`, [e.id]),
     db.rows(`select id, subject, grp, send_on, status, result, created_at from email_jobs where event_id = $1 order by (status = 'scheduled') desc, send_on desc limit 12`, [e.id]),
@@ -80,11 +89,14 @@ export default async function EmailTab({ params, searchParams }) {
             <input type="hidden" name="event_id" value={e.id} />
             <input type="hidden" name="template" value={picked?.key || ''} />
             <label htmlFor="group">Send to</label>
-            <select id="group" name="group" defaultValue={GROUPS.some(([k]) => k === sp.group) ? sp.group : 'all'}>
+            <select id="group" name="group" defaultValue={SEND_TO.includes(sp.group) ? sp.group : 'everyone'}>
+              <option value="everyone">Everyone: registered people, guests and hosts ({everyoneCount.n})</option>
               {GROUPS.map(([k, label]) => <option key={k} value={k}>{label} ({count[k]})</option>)}
-              <option value="guests">Guest list, people with an email ({guestCount.n})</option>
+              <option value="hosts">Hosts only ({hostCount.n})</option>
+              <option value="guests">Guest list, people with an email ({guestCount.n}), hosts included</option>
               <option value="none">Only the extra addresses below</option>
             </select>
+            <p className="muted small" style={{ margin: '6px 0 0' }}>Guests and hosts you add under Guests are included in <b>Everyone</b>. A message with {'{{password}}'} only reaches people who have an account: guests and hosts without one are skipped, and the result tells you how many.</p>
             <label htmlFor="extra">Extra email addresses (optional)</label>
             <textarea id="extra" name="extra" placeholder="One per line, or separated by commas" style={{ minHeight: 64 }} />
             <label htmlFor="subject">Subject</label>
@@ -172,7 +184,7 @@ export default async function EmailTab({ params, searchParams }) {
           </div>
           <div className="card flat" style={{ marginTop: 18 }}>
             <h2>Sending different logins</h2>
-            <p className="muted small">Load the <b>login credentials</b> sample. Because it contains <code>{'{{password}}'}</code>, every person gets a new temporary password of their own, set at the moment their email is sent. Team accounts (admin, staff, owner) are never changed, and people with no account yet are skipped.</p>
+            <p className="muted small">Load the <b>login credentials</b> sample. Because it contains <code>{'{{password}}'}</code>, every person gets a new temporary password of their own, set at the moment their email is sent. Team accounts (admin, staff, owner) are never changed, and people with no account yet are skipped (a guest or host whose email matches an account does get one).</p>
             <p className="muted small">Using the import with &quot;Do not email yet&quot;? This is the step that sends those logins.</p>
           </div>
           <div className="card flat" style={{ marginTop: 18 }}>
