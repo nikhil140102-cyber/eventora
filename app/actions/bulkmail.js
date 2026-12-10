@@ -2,32 +2,26 @@
 
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
-import { guard, str, url } from '@/lib/guard.js';
-import { fmt, isEmail, isUuid, joinLink, whereText } from '@/lib/format.js';
+import { guard, guardPlatform, str, url } from '@/lib/guard.js';
+import { fmt, isUuid } from '@/lib/format.js';
 import { can } from '@/lib/permissions.js';
 import { audit } from '@/lib/audit.js';
-import { hashPassword, randomPassword, TEMP_PASSWORD_HOURS } from '@/lib/passwords.js';
-import { appUrl, render, sendEmail } from '@/lib/mail.js';
+import { TEMP_PASSWORD_HOURS } from '@/lib/passwords.js';
+import { drainQueue, drainText, mailBudget, mailOn, render, requeueFailed, sendEmail } from '@/lib/mail.js';
+import { baseVars, GROUP_LABEL, hasPassword, queueBulk, resolveRecipients, scheduleDay, skippedText, ymdOf } from '@/lib/bulksend.js';
+import { loadPlanData, planFieldsIn, planFor, SAMPLE_PLAN } from '@/lib/guestplan.js';
 
 // Every export here is callable from the browser, so each one checks its own permission.
 
-const MAX_RECIPIENTS = 500;
-
-const GROUP_SQL = {
-  all: `r.status not in ('cancelled','rejected')`,
-  confirmed: `r.status = 'confirmed'`,
-  pending: `r.status = 'pending'`,
-  waitlisted: `r.status = 'waitlisted'`,
-  not_checked_in: `r.status in ('confirmed','pending') and r.checked_in_at is null`,
-  checked_in: `r.status = 'attended'`,
-  rejected: `r.status = 'rejected'`,
-  no_documents: `r.status in ('confirmed','attended') and not exists (select 1 from guest_documents d where d.registration_id = r.id)`,
-};
-
-export async function sendBulkEmail(formData) {
+async function eventOf(formData) {
   const id = str(formData, 'event_id');
   const e = isUuid(id) ? await db.one('select * from events where id = $1', [id]) : null;
   if (!e) redirect('/forbidden');
+  return e;
+}
+
+export async function sendBulkEmail(formData) {
+  const e = await eventOf(formData);
   const actor = await guard('email.send', e.id);
   const here = `/admin/events/${e.slug}/email`;
   const keep = { template: str(formData, 'template') };
@@ -37,76 +31,116 @@ export async function sendBulkEmail(formData) {
   const body = String(formData.get('body') ?? '').trim();
   if (!subject || !body) fail('Please write a subject and a message.');
   const group = str(formData, 'group');
-  const mode = str(formData, 'mode') === 'test' ? 'test' : 'send';
-  const needsPassword = /\{\{\s*password\s*\}\}/.test(subject + body);
+  const mode = ['test', 'schedule'].includes(str(formData, 'mode')) ? str(formData, 'mode') : 'send';
+  const needsPassword = hasPassword(subject + body);
   if (needsPassword && !(await can(actor.id, 'registration.resend_login', e.id))) fail('You do not have permission to send logins.');
 
-  const baseVars = {
-    event: e.title,
-    date: e.starts_at ? fmt(e.starts_at, e.timezone) : 'To be announced',
-    venue: whereText(e, 'To be announced'),
-    join_link: joinLink(e),
-    login_url: `${appUrl()}/login`,
-    register_url: `${appUrl()}/e/${e.slug}`,
-    review_url: e.google_review_url || '',
-    forgot_url: `${appUrl()}/forgot-password`,
-  };
-
   if (mode === 'test') {
-    const vars = { ...baseVars, name: actor.full_name || 'there', email: actor.email, company: 'Sample Co', status: 'confirmed', password: 'Sample1234', expires: fmt(new Date(Date.now() + TEMP_PASSWORD_HOURS * 3600 * 1000)) };
-    await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id });
-    redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}. Your own password was not changed. On localhost, open /dev/mailbox to read it.` }));
+    const vars = { ...baseVars(e), name: actor.full_name || 'there', email: actor.email, company: 'Sample Co', status: 'confirmed', password: 'Sample1234', expires: fmt(new Date(Date.now() + TEMP_PASSWORD_HOURS * 3600 * 1000)) };
+    const used = planFieldsIn(subject + body);
+    let sampled = false;
+    if (used.length) {
+      const own = planFor(await loadPlanData(e), { email: actor.email, userId: actor.id });
+      for (const f of used) {
+        if (own[f]) vars[f] = own[f];
+        else { vars[f] = SAMPLE_PLAN[f]; sampled = true; }
+      }
+    }
+    const id = await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id });
+    const row = await db.one('select status, error from email_log where id = $1', [id]);
+    const sampleBit = sampled ? ' You have no plan of your own on this event for some fields, so the test shows a sample plan.' : '';
+    if (!mailOn()) redirect(url(here, { ...keep, notice: `Test saved for ${actor.email}. Nothing was sent because no mail service is set up yet (see Admin > Emails). On localhost, open /dev/mailbox to read it.${sampleBit}` }));
+    if (row?.status === 'sent') redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}. Your own password was not changed. Check that inbox (and spam).${sampleBit}` }));
+    if (row?.status === 'failed') redirect(url(here, { ...keep, error: `The test email failed: ${row.error || 'unknown error'}` }));
+    redirect(url(here, { ...keep, notice: 'The test is waiting in the queue. Press Send waiting emails to send it now.' }));
   }
-
-  // Who gets it: a group of registrations, or the guest list, plus any extra addresses typed in.
-  let people = [];
-  if (group === 'guests') {
-    people = (await db.rows(`select full_name, email from guests where event_id = $1 and email <> '' order by full_name`, [e.id]))
-      .map((g) => ({ email: g.email.toLowerCase(), name: g.full_name, kind: 'guest' }));
-  } else if (GROUP_SQL[group]) {
-    people = (await db.rows(
-      `select u.id as user_id, u.email, u.full_name, u.company, u.last_login_at, r.status,
-              exists (select 1 from memberships m join roles ro on ro.id = m.role_id where m.user_id = u.id and ro.key <> 'attendee') as team
-         from registrations r join users u on u.id = r.user_id
-        where r.event_id = $1 and u.status = 'active' and ${GROUP_SQL[group]} order by u.full_name`,
-      [e.id]
-    )).map((u) => ({ ...u, email: u.email.toLowerCase(), name: u.full_name, kind: 'user' }));
-  } else if (group !== 'none') fail('Please choose who to send to.');
-  const extras = [...new Set(String(formData.get('extra') || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
-  const badExtra = extras.filter((x) => !isEmail(x));
-  if (badExtra.length) fail(`These do not look like email addresses: ${badExtra.slice(0, 3).join(', ')}`);
-  for (const x of extras) people.push({ email: x, name: '', kind: 'extra' });
-
-  const seen = new Set();
-  people = people.filter((p) => (seen.has(p.email) ? false : (seen.add(p.email), true)));
-  if (people.length === 0) fail('There is nobody to send to. Choose a group or add some email addresses.');
-  if (people.length > MAX_RECIPIENTS) fail(`That is ${people.length} people. Please send to at most ${MAX_RECIPIENTS} at a time.`);
 
   const onlyNew = formData.get('only_new') === 'on';
-  const skippedWhy = {};
-  const skip = (why) => { skippedWhy[why] = (skippedWhy[why] || 0) + 1; };
-  let sent = 0, failed = 0;
-  for (const p of people) {
-    const vars = { ...baseVars, name: p.name || 'there', email: p.email, company: p.company || '', status: p.status || '' };
-    if (needsPassword) {
-      if (p.kind !== 'user') { skip('no account yet (not registered)'); continue; }
-      if (p.team) { skip('team accounts'); continue; }
-      if (onlyNew && p.last_login_at) { skip('already logged in'); continue; }
-      const pw = randomPassword();
-      const expires = new Date(Date.now() + TEMP_PASSWORD_HOURS * 3600 * 1000);
-      await db.query(
-        `update users set password_hash = $2, must_change_password = true, temp_credential_expires_at = $3::timestamptz, updated_at = now() where id = $1`,
-        [p.user_id, await hashPassword(pw), expires.toISOString()]
-      );
-      vars.password = pw;
-      vars.expires = fmt(expires);
-    }
-    const mailId = await sendEmail({ to: p.email, subject: render(subject, vars), body: render(body, vars), templateKey: 'bulk', eventId: e.id });
-    const row = await db.one('select status from email_log where id = $1', [mailId]);
-    if (row?.status === 'failed') failed++; else sent++;
+  const extra = String(formData.get('extra') || '');
+
+  if (mode === 'schedule') {
+    if (needsPassword) fail('A message with {{password}} has to go out now. A password is only created when the email is sent, and it stops working after 48 hours.');
+    const when = scheduleDay(e, str(formData, 'sched'), str(formData, 'send_on'));
+    if (when.error) fail(when.error);
+    const check = await resolveRecipients(e, group, extra); // so a mistake shows now, not on the day
+    if (check.error) fail(check.error);
+    await db.query(
+      `insert into email_jobs (event_id, created_by, subject, body, grp, extra, only_new, send_on) values ($1,$2,$3,$4,$5,$6,$7,$8::date)`,
+      [e.id, actor.id, subject, body, group, extra, onlyNew, when.day]
+    );
+    await audit(db, actor.id, 'email.scheduled', 'event', e.id, { group, send_on: when.day });
+    redirect(url(here, { notice: `Scheduled for ${when.day}. On that day it goes to ${GROUP_LABEL[group] || 'the people you chose'}, each with their own details and itinerary as they are then. You can cancel it in the list below until then.${mailOn() ? '' : ' No mail service is set up yet, so it waits until one is.'}` }));
   }
-  const skippedN = Object.values(skippedWhy).reduce((a, b) => a + b, 0);
-  await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, sent, failed, skipped: skippedN, logins: needsPassword });
-  const why = Object.entries(skippedWhy).map(([k, v]) => `${v} ${k}`).join(', ');
-  redirect(url(here, { notice: `Sent ${sent} email${sent === 1 ? '' : 's'}.${failed ? ` ${failed} failed (see Emails, recently sent).` : ''}${skippedN ? ` Skipped ${skippedN}: ${why}.` : ''}` }));
+
+  // Send now: put one email per person in the queue, then send as many as the time allows.
+  const startedAt = Date.now();
+  const res = await queueBulk({ event: e, subject, body, group, extra, onlyNew, allowPassword: true, startedAt });
+  if (res.error) fail(res.error);
+  const skippedBit = res.skippedN ? ` Skipped ${res.skippedN}: ${skippedText(res.skipped)}.` : '';
+  const notStartedBit = res.notStarted ? ` ${res.notStarted} ${res.notStarted === 1 ? 'person was' : 'people were'} not reached in time and nothing was changed for them. Send again with the skip option ticked.` : '';
+  if (!mailOn()) {
+    await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, sent: 0, saved: res.queued, skipped: res.skippedN, logins: res.logins });
+    redirect(url(here, { notice: `Saved ${res.queued} email${res.queued === 1 ? '' : 's'}. Nothing was sent because no mail service is set up yet (see Admin > Emails).${skippedBit}${notStartedBit}` }));
+  }
+  const drain = await drainQueue({ eventId: e.id, deadline: startedAt + mailBudget() });
+  await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, queued: res.queued, sent: drain.sent, failed: drain.failed, waiting: drain.left, skipped: res.skippedN, logins: res.logins });
+  const failedBit = drain.failed ? ` ${drain.failed} failed (see Waiting and failed below).` : '';
+  const leftBit = drain.left ? ` ${drain.left} still waiting${drain.stopped === 'quota' ? ': the mail service has reached its sending limit for now, so they go out by themselves later' : drain.stopped === 'service' ? ': the mail service is not answering, try again in a few minutes' : ': there was no time left in this request, press Send waiting emails to continue'}.` : '';
+  redirect(url(here, { notice: `Sent ${drain.sent} email${drain.sent === 1 ? '' : 's'}.${failedBit}${leftBit}${skippedBit}${notStartedBit}` }));
+}
+
+// Sends this event's emails that are still waiting (the time ran out, or the mail service was busy).
+export async function sendWaitingEmails(formData) {
+  const e = await eventOf(formData);
+  const actor = await guard('email.send', e.id);
+  const here = `/admin/events/${e.slug}/email`;
+  if (!mailOn()) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
+  const r = await drainQueue({ eventId: e.id });
+  await audit(db, actor.id, 'email.queue_sent', 'event', e.id, { sent: r.sent, failed: r.failed, waiting: r.left });
+  redirect(url(here, { notice: drainText(r) }));
+}
+
+// Puts this event's failed emails (from the last 7 days) back in the queue and sends them.
+export async function retryFailedEmails(formData) {
+  const e = await eventOf(formData);
+  const actor = await guard('email.send', e.id);
+  const here = `/admin/events/${e.slug}/email`;
+  if (!mailOn()) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
+  const n = await requeueFailed({ eventId: e.id });
+  if (!n) redirect(url(here, { notice: 'There are no failed emails from the last 7 days to try again.' }));
+  const r = await drainQueue({ eventId: e.id });
+  await audit(db, actor.id, 'email.retried', 'event', e.id, { retried: n, sent: r.sent, failed: r.failed });
+  redirect(url(here, { notice: `Tried ${n} failed email${n === 1 ? '' : 's'} again: ${drainText(r)}` }));
+}
+
+export async function cancelScheduledEmail(formData) {
+  const id = str(formData, 'job_id');
+  const job = isUuid(id) ? await db.one('select j.*, e.slug from email_jobs j join events e on e.id = j.event_id where j.id = $1', [id]) : null;
+  if (!job) redirect('/forbidden');
+  const actor = await guard('email.send', job.event_id);
+  const here = `/admin/events/${job.slug}/email`;
+  const done = await db.one(`update email_jobs set status = 'cancelled' where id = $1 and status = 'scheduled' returning id`, [id]);
+  if (!done) redirect(url(here, { error: 'That message has already gone out or was cancelled.' }));
+  await audit(db, actor.id, 'email.schedule_cancelled', 'event', job.event_id, { group: job.grp, send_on: ymdOf(job.send_on) });
+  redirect(url(here, { notice: 'The scheduled message was cancelled. Nothing will be sent.' }));
+}
+
+/* ---------- Across every event (Emails page, Super Admin only) ---------- */
+
+export async function sendAllWaitingEmails() {
+  const user = await guardPlatform();
+  if (!mailOn()) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
+  const r = await drainQueue({});
+  await audit(db, user.id, 'email.queue_sent', 'platform', '', { sent: r.sent, failed: r.failed, waiting: r.left });
+  redirect(url('/admin/emails', { notice: drainText(r) }));
+}
+
+export async function retryAllFailedEmails() {
+  const user = await guardPlatform();
+  if (!mailOn()) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
+  const n = await requeueFailed({});
+  if (!n) redirect(url('/admin/emails', { notice: 'There are no failed emails from the last 7 days to try again.' }));
+  const r = await drainQueue({});
+  await audit(db, user.id, 'email.retried', 'platform', '', { retried: n, sent: r.sent, failed: r.failed });
+  redirect(url('/admin/emails', { notice: `Tried ${n} failed email${n === 1 ? '' : 's'} again: ${drainText(r)}` }));
 }

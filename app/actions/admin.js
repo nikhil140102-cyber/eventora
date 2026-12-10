@@ -14,7 +14,7 @@ import { hashPassword, randomPassword } from '@/lib/passwords.js';
 import { issueTemporaryLogin, setChosenPassword } from '@/lib/credentials.js';
 import { registerAttendee } from '@/lib/registration.js';
 import { MERGE_ANSWERS, extraQuestions, readExtra } from '@/lib/formextra.js';
-import { appUrl, sendEmail, sendTemplate } from '@/lib/mail.js';
+import { appUrl, mailInfo, mailMode, mailOn, sendEmail, sendTemplate } from '@/lib/mail.js';
 import { seedStandardPlan, TASK_STATUS, isFinished } from '@/lib/plan.js';
 import { formatFields, uniqueSlug } from '@/lib/eventfields.js';
 import { applyTemplate, cleanSettings, writeChecklist } from '@/lib/templates.js';
@@ -675,14 +675,15 @@ export async function saveTemplate(formData) {
 export async function sendTestEmail() {
   const user = await guard('email.template');
   if (!(await isPlatformUser(user.id))) redirect('/forbidden');
-  if (!process.env.SMTP_URL) {
-    redirect(url('/admin/emails', { error: 'Email sending is not switched on yet: SMTP_URL is not set on the server, so emails are only saved in the list below.' }));
+  if (!mailOn()) {
+    redirect(url('/admin/emails', { error: 'Email sending is not switched on yet: neither RESEND_API_KEY nor SMTP_URL is set on the server, so emails are only saved in the list below.' }));
   }
   const id = await sendEmail({ to: user.email, subject: 'Eventora test email', body: 'If you can read this, Eventora can send email. No action needed.', templateKey: 'test' });
   const row = await db.one('select status, error from email_log where id = $1', [id]);
   await audit(db, user.id, 'email.test_sent', 'email', String(id), { status: row?.status });
-  if (row?.status === 'sent') redirect(url('/admin/emails', { notice: `Test email sent to ${user.email}. Check that inbox (and spam).` }));
-  redirect(url('/admin/emails', { error: `The test email failed: ${row?.error || 'unknown error'}. Check SMTP_URL and MAIL_FROM.` }));
+  if (row?.status === 'sent') redirect(url('/admin/emails', { notice: `Test email sent to ${user.email}. Check that inbox (and spam).${mailInfo().trySender ? ' Resend\'s test sender only reaches your own Resend account address, so set MAIL_FROM to send to guests.' : ''}` }));
+  if (row?.status === 'queued') redirect(url('/admin/emails', { error: `The mail service did not take the test email yet (${row.error || 'it was busy or at its limit'}). It is waiting in the queue; press Send waiting emails to try again.` }));
+  redirect(url('/admin/emails', { error: `The test email failed: ${row?.error || 'unknown error'}. Check ${mailMode() === 'resend' ? 'RESEND_API_KEY and MAIL_FROM' : 'SMTP_URL and MAIL_FROM'}.` }));
 }
 
 /* ---------- Users (user.manage: Super Admin and Admins) and roles (role.manage: Super Admin) ---------- */

@@ -10,6 +10,7 @@ import { fmt } from '@/lib/format.js';
 import { getSettings } from '@/lib/settings.js';
 import { purgeExpiredDocuments } from '@/lib/docstore.js';
 import { migrations } from '@/lib/migrations.js';
+import { mailInfo } from '@/lib/mail.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,7 +85,8 @@ export default async function PlatformPage({ searchParams }) {
           <table><tbody>
             <tr><td className="muted">Database</td><td>{conn.kind === 'pg' ? 'Postgres (DATABASE_URL)' : 'Embedded local database'}</td></tr>
             <tr><td className="muted">Migrations</td><td>{migrations.length} applied</td></tr>
-            <tr><td className="muted">Real email</td><td>{process.env.SMTP_URL ? 'SMTP is configured' : 'Not configured (emails are only logged)'}</td></tr>
+            <tr><td className="muted">Real email</td><td>{mailInfo().on ? `On, through ${mailInfo().service}` : 'Not configured (emails are only logged)'}</td></tr>
+            <tr><td className="muted">Daily mail job</td><td>{process.env.CRON_SECRET ? 'Ready (CRON_SECRET is set)' : 'Off until CRON_SECRET is set'}</td></tr>
             <tr><td className="muted">Session secret</td><td>{process.env.AUTH_SECRET ? 'Set' : process.env.NODE_ENV === 'production' ? 'Missing' : 'Development default'}</td></tr>
             <tr><td className="muted">Document key</td><td>{process.env.DOCUMENTS_KEY ? 'Own key (DOCUMENTS_KEY)' : 'Derived from AUTH_SECRET'}</td></tr>
             <tr><td className="muted">Web address</td><td>{process.env.APP_URL || 'http://localhost:3000 (default)'}</td></tr>

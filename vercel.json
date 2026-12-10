@@ -1,3 +1,4 @@
 {
-  "regions": ["bom1"]
+  "regions": ["bom1"],
+  "crons": [{ "path": "/api/cron/mail", "schedule": "0 2 * * *" }]
 }
