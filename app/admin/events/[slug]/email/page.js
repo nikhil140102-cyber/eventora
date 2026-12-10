@@ -4,7 +4,7 @@ import { cancelScheduledEmail, retryFailedEmails, sendBulkEmail, sendWaitingEmai
 import { Badge } from '@/components/ui.js';
 import { db } from '@/lib/db.js';
 import { fmt } from '@/lib/format.js';
-import { mailInfo, queueCounts } from '@/lib/mail.js';
+import { getMail, queueCounts } from '@/lib/mail.js';
 import { GROUP_LABEL, dayShift, todayIn, ymdOf } from '@/lib/bulksend.js';
 import { PLAN_HELP } from '@/lib/guestplan.js';
 
@@ -31,7 +31,7 @@ export default async function EmailTab({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const { event: e } = await loadAdminEvent(slug, 'email.send');
-  const info = mailInfo();
+  const info = await getMail();
   const tz = e.timezone || 'Asia/Kolkata';
   const today = todayIn(tz);
   const eventDay = e.starts_at ? todayIn(tz, e.starts_at) : null;
@@ -56,7 +56,7 @@ export default async function EmailTab({ params, searchParams }) {
               <p className="muted small" style={{ margin: '2px 0 0' }}>
                 {info.on
                   ? <>From <b>{info.from}</b>. If the daily limit of your mail plan is reached, the rest wait and go out by themselves later.</>
-                  : <>Emails are only saved (on localhost, in <Link href="/dev/mailbox">/dev/mailbox</Link>). A Super Admin can switch real sending on from the <Link href="/admin/emails">Emails page</Link>.</>}
+                  : <>Emails are only saved (on localhost, in <Link href="/dev/mailbox">/dev/mailbox</Link>). A Super Admin can switch real sending on under <Link href="/admin/platform#email">Platform &gt; Email</Link>.</>}
               </p>
               {info.warning ? <p className="small" style={{ margin: '6px 0 0', color: 'var(--amber)' }}>{info.warning}</p> : null}
             </div>

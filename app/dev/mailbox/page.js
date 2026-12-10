@@ -13,7 +13,7 @@ export default async function Mailbox() {
   return (
     <Shell>
       <h1>Local mailbox</h1>
-      <p className="muted">Emails the app has sent on this machine. Set SMTP_URL to send real email.</p>
+      <p className="muted">Emails the app has sent on this machine. A Super Admin turns on real sending under Platform &gt; Email (or with SMTP_URL).</p>
       {mails.length === 0 ? <p className="card muted">No emails yet. Register for an event to see one.</p> : null}
       {mails.map((m) => (
         <div key={m.id} className="card">

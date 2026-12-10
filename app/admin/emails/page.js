@@ -1,8 +1,9 @@
+import Link from 'next/link';
 import Dash from '@/components/Dash.js';
 import { Alert, Badge, PageHead } from '@/components/ui.js';
 import { saveTemplate, sendTestEmail } from '@/app/actions/admin.js';
 import { retryAllFailedEmails, sendAllWaitingEmails } from '@/app/actions/bulkmail.js';
-import { mailInfo, queueCounts } from '@/lib/mail.js';
+import { getMail, queueCounts } from '@/lib/mail.js';
 import { requireUser } from '@/lib/auth.js';
 import { can, clientFilterNoPlatform, isPlatformUser } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
@@ -20,7 +21,7 @@ export default async function EmailsPage({ searchParams }) {
   // The wording of the emails is shared by every client, so only a Super Admin edits it. An admin reads it and sees their own client's sent emails.
   const platform = await isPlatformUser(user.id);
   const canEdit = (await can(user.id, 'email.template')) && platform;
-  const info = mailInfo();
+  const info = await getMail();
   const queue = platform ? await queueCounts(null) : null;
   const scope = await clientFilterNoPlatform(user.id);
   const templates = await db.rows('select * from email_templates order by key');
@@ -38,10 +39,10 @@ export default async function EmailsPage({ searchParams }) {
           <p className="muted small" style={{ margin: '2px 0 0' }}>
             {info.on
               ? <>Emails are saved in the list below and sent from <b>{info.from}</b>{info.replyTo ? <>, replies go to <b>{info.replyTo}</b></> : null}.</>
-              : 'Right now emails are only saved in the list below and nobody receives them. Add RESEND_API_KEY (or SMTP_URL) and MAIL_FROM in your Vercel settings to send them for real.'}
+              : <>Right now emails are only saved in the list below and nobody receives them. A Super Admin switches sending on under <Link href="/admin/platform#email">Platform &gt; Email</Link>: choose Outlook, Gmail, Resend or another mail server and type the login in. (Or set RESEND_API_KEY or SMTP_URL on the server.)</>}
           </p>
           {info.warning ? <p className="small" style={{ margin: '6px 0 0', color: 'var(--amber)' }}>{info.warning}</p> : null}
-          {platform ? <p className="muted small" style={{ margin: '6px 0 0' }}>Scheduled messages and waiting emails are sent by a daily job: {process.env.CRON_SECRET ? 'it is switched on (CRON_SECRET is set).' : 'it is off until CRON_SECRET is set in your Vercel settings.'}</p> : null}
+          {platform ? <p className="muted small" style={{ margin: '6px 0 0' }}>Scheduled messages and waiting emails are sent by a daily job: {process.env.CRON_SECRET ? 'it is switched on (CRON_SECRET is set).' : 'it is off until CRON_SECRET is set on the server (the one setting that cannot be typed into the app).'}</p> : null}
         </div>
         {canEdit ? <form action={sendTestEmail}><button className="small secondary" style={{ marginTop: 0 }}>Send me a test email</button></form> : null}
       </div>

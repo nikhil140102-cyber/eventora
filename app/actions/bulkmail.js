@@ -7,7 +7,7 @@ import { fmt, isUuid } from '@/lib/format.js';
 import { can } from '@/lib/permissions.js';
 import { audit } from '@/lib/audit.js';
 import { TEMP_PASSWORD_HOURS } from '@/lib/passwords.js';
-import { drainQueue, drainText, mailBudget, mailOn, render, requeueFailed, sendEmail } from '@/lib/mail.js';
+import { drainQueue, drainText, getMail, mailBudget, render, requeueFailed, sendEmail } from '@/lib/mail.js';
 import { baseVars, GROUP_LABEL, hasPassword, queueBulk, resolveRecipients, scheduleDay, skippedText, ymdOf } from '@/lib/bulksend.js';
 import { loadPlanData, planFieldsIn, planFor, SAMPLE_PLAN } from '@/lib/guestplan.js';
 
@@ -49,7 +49,7 @@ export async function sendBulkEmail(formData) {
     const id = await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id });
     const row = await db.one('select status, error from email_log where id = $1', [id]);
     const sampleBit = sampled ? ' You have no plan of your own on this event for some fields, so the test shows a sample plan.' : '';
-    if (!mailOn()) redirect(url(here, { ...keep, notice: `Test saved for ${actor.email}. Nothing was sent because no mail service is set up yet (see Admin > Emails). On localhost, open /dev/mailbox to read it.${sampleBit}` }));
+    if (!(await getMail()).on) redirect(url(here, { ...keep, notice: `Test saved for ${actor.email}. Nothing was sent because no mail service is set up yet (see Admin > Emails). On localhost, open /dev/mailbox to read it.${sampleBit}` }));
     if (row?.status === 'sent') redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}. Your own password was not changed. Check that inbox (and spam).${sampleBit}` }));
     if (row?.status === 'failed') redirect(url(here, { ...keep, error: `The test email failed: ${row.error || 'unknown error'}` }));
     redirect(url(here, { ...keep, notice: 'The test is waiting in the queue. Press Send waiting emails to send it now.' }));
@@ -69,7 +69,7 @@ export async function sendBulkEmail(formData) {
       [e.id, actor.id, subject, body, group, extra, onlyNew, when.day]
     );
     await audit(db, actor.id, 'email.scheduled', 'event', e.id, { group, send_on: when.day });
-    redirect(url(here, { notice: `Scheduled for ${when.day}. On that day it goes to ${GROUP_LABEL[group] || 'the people you chose'}, each with their own details and itinerary as they are then. You can cancel it in the list below until then.${mailOn() ? '' : ' No mail service is set up yet, so it waits until one is.'}` }));
+    redirect(url(here, { notice: `Scheduled for ${when.day}. On that day it goes to ${GROUP_LABEL[group] || 'the people you chose'}, each with their own details and itinerary as they are then. You can cancel it in the list below until then.${(await getMail()).on ? '' : ' No mail service is set up yet, so it waits until one is.'}` }));
   }
 
   // Send now: put one email per person in the queue, then send as many as the time allows.
@@ -78,7 +78,7 @@ export async function sendBulkEmail(formData) {
   if (res.error) fail(res.error);
   const skippedBit = res.skippedN ? ` Skipped ${res.skippedN}: ${skippedText(res.skipped)}.` : '';
   const notStartedBit = res.notStarted ? ` ${res.notStarted} ${res.notStarted === 1 ? 'person was' : 'people were'} not reached in time and nothing was changed for them. Send again with the skip option ticked.` : '';
-  if (!mailOn()) {
+  if (!(await getMail()).on) {
     await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, sent: 0, saved: res.queued, skipped: res.skippedN, logins: res.logins });
     redirect(url(here, { notice: `Saved ${res.queued} email${res.queued === 1 ? '' : 's'}. Nothing was sent because no mail service is set up yet (see Admin > Emails).${skippedBit}${notStartedBit}` }));
   }
@@ -94,7 +94,7 @@ export async function sendWaitingEmails(formData) {
   const e = await eventOf(formData);
   const actor = await guard('email.send', e.id);
   const here = `/admin/events/${e.slug}/email`;
-  if (!mailOn()) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
+  if (!(await getMail()).on) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
   const r = await drainQueue({ eventId: e.id });
   await audit(db, actor.id, 'email.queue_sent', 'event', e.id, { sent: r.sent, failed: r.failed, waiting: r.left });
   redirect(url(here, { notice: drainText(r) }));
@@ -105,7 +105,7 @@ export async function retryFailedEmails(formData) {
   const e = await eventOf(formData);
   const actor = await guard('email.send', e.id);
   const here = `/admin/events/${e.slug}/email`;
-  if (!mailOn()) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
+  if (!(await getMail()).on) redirect(url(here, { error: 'No mail service is set up yet, so there is nothing to send with. See Admin > Emails.' }));
   const n = await requeueFailed({ eventId: e.id });
   if (!n) redirect(url(here, { notice: 'There are no failed emails from the last 7 days to try again.' }));
   const r = await drainQueue({ eventId: e.id });
@@ -129,7 +129,7 @@ export async function cancelScheduledEmail(formData) {
 
 export async function sendAllWaitingEmails() {
   const user = await guardPlatform();
-  if (!mailOn()) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
+  if (!(await getMail()).on) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
   const r = await drainQueue({});
   await audit(db, user.id, 'email.queue_sent', 'platform', '', { sent: r.sent, failed: r.failed, waiting: r.left });
   redirect(url('/admin/emails', { notice: drainText(r) }));
@@ -137,7 +137,7 @@ export async function sendAllWaitingEmails() {
 
 export async function retryAllFailedEmails() {
   const user = await guardPlatform();
-  if (!mailOn()) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
+  if (!(await getMail()).on) redirect(url('/admin/emails', { error: 'No mail service is set up yet, so there is nothing to send with.' }));
   const n = await requeueFailed({});
   if (!n) redirect(url('/admin/emails', { notice: 'There are no failed emails from the last 7 days to try again.' }));
   const r = await drainQueue({});
