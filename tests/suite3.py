@@ -157,7 +157,7 @@ if aslug:
     sa.s.post(B+f'/admin/events/{aslug}/setup',files={sf[0]:(None,''),**{k:(None,v) for k,v in {**sf[1],'approval_required':'on'}.items()}},allow_redirects=False)
     # make sure approval is on (setup)
     sp=sa.get(f'/admin/events/{aslug}/setup').text
-    T('approval switch on', 'name="approval_required"' in sp and 'checked' in sp.split('approval_required')[1][:120])
+    T('approval is always on (no switch in Setup)', 'name="approval_required"' not in sp)
     pub=C()
     r=pub.get(f'/e/{aslug}'); T('public page loads', r.status_code==200)
     regf=pub.find(f'/e/{aslug}',['email','full_name'])

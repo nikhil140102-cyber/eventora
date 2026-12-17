@@ -20,6 +20,7 @@ def sql(q,params=()):
     r=subprocess.run(['node','tests/expiry_db.mjs',q,json.dumps(list(params))],cwd=ROOT,capture_output=True,text=True)
     return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else r.stderr[:300]
 E='demo-summit-2027'; D=f'/admin/events/{E}'; REGS=D+'/registrations'; BOARDS=D+'/boards'
+assert no_review(E), 'could not put the demo event into the no-review state'  # older-event sign-up path (patch 35: new events always review)
 sa=C(); sa.login('superadmin@eventora.test')
 def row(email):
     t=sa.get(REGS).text.replace('<!-- -->','').split('<tr>'); return next((x for x in t if f'title="{email}"' in x),'')

@@ -1499,3 +1499,40 @@ html[data-theme="dark"] .hm-filters a.on { background: #fff; color: #14122b; bor
 .ev-count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 99px; background: var(--accent2); color: var(--accent-d); font-size: .75rem; text-align: center; }
 .chip-link.act .ev-count { background: rgba(255,255,255,.25); color: #fff; }
 .ev-binlink { margin-left: auto; }
+
+/* Agenda times typed as a range (10:00 - 10:15) stay on one line: the time column is wider when any row has a range. */
+.ev-at { white-space: nowrap; }
+.ev-time.wide::before { left: 138px; }
+.ev-time.wide .ev-slot { grid-template-columns: 124px 30px minmax(0, 1fr); }
+.ev-time.wide .ev-day { margin-left: 154px; }
+@media (max-width: 560px) {
+  .ev-time.wide::before { left: 109px; }
+  .ev-time.wide .ev-slot { grid-template-columns: 96px 28px minmax(0, 1fr); }
+  .ev-time.wide .ev-at { font-size: .78rem; }
+  .ev-time.wide .ev-day { margin-left: 124px; }
+}
+
+/* Public page: speakers, cards (two to a row) and questions */
+.ev-spk { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1rem; }
+.ev-spk li { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .15rem; min-width: 0; }
+.ev-spk img, .ev-spk-ini { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; margin-bottom: .55rem; display: block; }
+.ev-spk-ini { display: grid; place-items: center; background: var(--soft, #eef0ff); color: var(--accent, #4f46e5); font-weight: 700; font-size: 1.5rem; }
+.ev-spk b { font-size: 1.02rem; overflow-wrap: anywhere; }
+.ev-spk em { font-style: normal; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+.ev-spk p { margin: .5rem 0 0; font-size: .9rem; line-height: 1.55; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ev-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.ev-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem 1.2rem 1.1rem; min-width: 0; }
+.ev-card h3 { margin: 0 0 .4rem; font-size: 1.08rem; overflow-wrap: anywhere; }
+.ev-card p { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ev-faq { display: grid; gap: .6rem; }
+.ev-faq details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 1rem; }
+.ev-faq summary { cursor: pointer; font-weight: 600; padding: .85rem 0; list-style-position: outside; overflow-wrap: anywhere; }
+.ev-faq details[open] summary { border-bottom: 1px solid var(--line); margin-bottom: .7rem; }
+.ev-faq details p { margin: 0 0 .9rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .ev-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* Notification bell in the top bar (the icon only, for now) */
+button.bell-btn { width: 38px; height: 38px; margin: 0; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); box-shadow: none; transition: border-color .2s, box-shadow .2s; }
+button.bell-btn:hover { background: var(--surface); border-color: var(--gold); box-shadow: 0 0 0 4px rgba(99,102,241,.18); }
+.bell-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.top .bell-btn { margin-left: auto; } .top .bell-btn + .theme-toggle { margin-left: 0; }

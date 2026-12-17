@@ -15,6 +15,7 @@ def role_remove(o, U, name):
     return o.s.post(B + U, files={fid[0]: (None, ''), 'id': (None, m.group(1))}, allow_redirects=False)
 
 DEMO = 'demo-summit-2027'
+assert no_review(DEMO), 'could not put the demo event into the no-review state'  # older-event sign-up path (patch 35: new events always review)
 # ---------- A. attendee journey ----------
 anon = C()
 pubhtml = anon.get(f'/e/{DEMO}').text

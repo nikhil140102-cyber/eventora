@@ -35,29 +35,41 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
   const receptionScope = !isAdmin && !isStaff && !isAttendee && perms.has('reception.desk') ? await eventScope(user.id, 'reception.desk') : [];
   const isReception = receptionScope === 'all' || receptionScope.length > 0;
 
+  // The Photo wall link is always there for a Super Admin. For everyone else it shows only while at least one event they can reach has "Pictures and videos" switched on in Setup.
+  let photoWall = platform;
+  if (!platform && (isAdmin || isPhotographer)) {
+    const photoScope = isAdmin ? 'all' : await eventScope(user.id, 'photo.upload');
+    photoWall = (await db.one(
+      `select exists (select 1 from event_features f join events e on e.id = f.event_id
+        where f.feature_key = 'media' and f.enabled and e.deleted_at is null
+          and ($1::uuid[] is null or e.client_id = any($1::uuid[])) and ($2::uuid[] is null or e.id = any($2::uuid[]))) as on`,
+      [isAdmin ? myClients : null, photoScope === 'all' ? null : photoScope]
+    )).on;
+  }
+
   let events = [];
   // An admin sees the events of their own client(s) only; a Super Admin sees every client's.
-  if (isAdmin) events = await db.rows('select slug, title, status from events where ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [myClients]);
+  if (isAdmin) events = await db.rows('select slug, title, status from events where deleted_at is null and ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [myClients]);
   else if (isStaff)
     events =
       staffScope === 'all'
-        ? await db.rows('select slug, title, status from events order by starts_at nulls last')
-        : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [staffScope]);
+        ? await db.rows('select slug, title, status from events where deleted_at is null order by starts_at nulls last')
+        : await db.rows('select slug, title, status from events where deleted_at is null and id = any($1::uuid[]) order by starts_at nulls last', [staffScope]);
   else if (isAttendee)
     events = await db.rows(`select slug, title, event_status as status from v_attendee_portal where user_id = $1 and registration_status <> 'cancelled' order by starts_at nulls last`, [user.id]);
 
   if (isVendor)
     events = vendorScope === 'all'
-      ? await db.rows('select slug, title, status from events order by starts_at nulls last')
-      : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [vendorScope]);
+      ? await db.rows('select slug, title, status from events where deleted_at is null order by starts_at nulls last')
+      : await db.rows('select slug, title, status from events where deleted_at is null and id = any($1::uuid[]) order by starts_at nulls last', [vendorScope]);
   if (isReception)
     events = receptionScope === 'all'
-      ? await db.rows('select slug, title, status from events order by starts_at nulls last')
-      : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [receptionScope]);
+      ? await db.rows('select slug, title, status from events where deleted_at is null order by starts_at nulls last')
+      : await db.rows('select slug, title, status from events where deleted_at is null and id = any($1::uuid[]) order by starts_at nulls last', [receptionScope]);
   if (isClient)
     events = clientScope === 'all'
-      ? await db.rows('select slug, title, status from events order by starts_at nulls last')
-      : await db.rows('select slug, title, status from events where id = any($1::uuid[]) order by starts_at nulls last', [clientScope]);
+      ? await db.rows('select slug, title, status from events where deleted_at is null order by starts_at nulls last')
+      : await db.rows('select slug, title, status from events where deleted_at is null and id = any($1::uuid[]) order by starts_at nulls last', [clientScope]);
 
   const clientNames = !platform && myClients && myClients.length ? (await db.rows('select name from clients where id = any($1::uuid[]) order by lower(name)', [myClients])).map((c) => c.name) : [];
   const clientLabel = !platform && myClients === null ? 'All clients' : clientNames.length > 2 ? `${clientNames.slice(0, 2).join(', ')} +${clientNames.length - 2}` : clientNames.join(', ');
@@ -81,7 +93,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
             <div className="sec">Run</div>
             <Item href="/admin" icon="◈" label="Overview" id="overview" active={cur} />
             <Item href="/admin/events" icon="▤" label="Events" id="events" active={cur} badge={events.length || null} />
-            {perms.has('photo.upload') ? <Item href="/photographer" icon="▨" label="Photo wall" id="photographer" active={cur} /> : null}
+            {perms.has('photo.upload') && photoWall ? <Item href="/photographer" icon="▨" label="Photo wall" id="photographer" active={cur} /> : null}
           </>
         ) : null}
         {isStaff ? (
@@ -115,7 +127,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
             <Item href="/vendor" icon="◈" label="Events" id="vendor" active={cur} />
           </>
         ) : null}
-        {isPhotographer ? (
+        {isPhotographer && photoWall ? (
           <>
             <div className="sec">Photos</div>
             <Item href="/photographer" icon="▨" label="Photo wall" id="photographer" active={cur} />
@@ -146,6 +158,9 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
           ) : crumb ? <div className="top-crumb">{crumb}</div> : <div style={{ flex: 1 }} />}
           {crumb ? <div style={{ flex: 1 }} /> : null}
           {topExtra}
+          <button type="button" className="bell-btn" aria-label="Notifications" title="Notifications">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.8 6 1.8 6H4.2S6 14.1 6 9.5z" /><path d="M10 19a2.1 2.1 0 0 0 4 0" /></svg>
+          </button>
           <ThemeToggle />
           <span className="badge indigo">{roleName}</span>
         </div>

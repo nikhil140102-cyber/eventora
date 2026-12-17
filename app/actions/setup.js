@@ -30,9 +30,8 @@ export async function saveSetup(formData) {
   const before = await eventFeatures(e.id);
   const hadMeals = before.has('meals');
   await db.tx(async (t) => {
-    await t.query('update events set kind = $2, kind_other = $3, approval_required = $4 where id = $1', [
-      e.id, kind, kindOther, formData.get('approval_required') === 'on',
-    ]);
+    // Every registration is reviewed first, for every event: there is no switch for it any more.
+    await t.query('update events set kind = $2, kind_other = $3, approval_required = true where id = $1', [e.id, kind, kindOther]);
     await writeFeatures(t, e.id, keys);
     // Meals just switched on: the Veg / Non-veg and allergy questions join the registration form.
     if (!hadMeals && keys.includes('meals')) await enableMealQuestions(t, e.id);

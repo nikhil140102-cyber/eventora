@@ -11,7 +11,7 @@ r=ad.post('/admin/events',['title','starts_at'],{'title':'Board Test','starts_at
 E='/admin/events/board-test'
 T('event created', 'board-test' in ad.loc(r), ad.loc(r))
 sp=ad.get(E+'/setup').text
-T('approval is on by default for new events', re.search(r'name="approval_required"[^>]*checked',sp) is not None or re.search(r'checked[^>]*name="approval_required"',sp) is not None)
+T('approval is always on: Setup has no switch for it', 'name="approval_required"' not in sp and 'Approve registrations first' not in sp)
 # open the event so the public page takes registrations
 f=[x for x in ad.forms(E) if 'status' in x[1] and 'title' in x[1]]
 if f: ad.s.post(B+E,files={f[0][0]:(None,''),**{k:(None,str(v)) for k,v in {**f[0][1],'status':'open'}.items()}},allow_redirects=False)

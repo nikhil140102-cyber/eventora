@@ -7,6 +7,8 @@ import { guard, str, url } from '@/lib/guard.js';
 import { fromInput, isEmail, isUuid, slugify } from '@/lib/format.js';
 import { copyVenues, saveVenues } from '@/lib/venues.js';
 import { BIN_DAYS } from '@/lib/bin.js';
+import { copySections } from '@/lib/sections.js';
+import { copyPageContent } from '@/lib/pagecontent.js';
 import { getOrg, can, canUseClient, clientFilter, isPlatformUser, seesAllClients } from '@/lib/permissions.js';
 import { addClientMember, canManageUser, onlyClientOf } from '@/lib/clients.js';
 import { sendAcceptance, sendGuestLogin, sendRejection } from '@/lib/approval.js';
@@ -126,9 +128,9 @@ export async function createEvent(formData) {
   const chosen = sent ? FEATURE_KEYS.filter((k) => formData.get(`f_${k}`) === 'on') : presetFor(kind);
   const id = await db.tx(async (t) => {
     const row = await t.one(
-      `insert into events (org_id, slug, title, description, venue, format, online_url, starts_at, ends_at, status, capacity, kind, kind_other, agenda, approval_required, client_id)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,true,$14) returning id`,
-      [org.id, slug, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, optNum(str(formData, 'capacity')), kind, kindOther, String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000), clientId]
+      `insert into events (org_id, slug, title, description, venue, format, online_url, starts_at, ends_at, status, capacity, kind, kind_other, agenda, approval_required, client_id, created_by)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,true,$14,$15) returning id`,
+      [org.id, slug, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, optNum(str(formData, 'capacity')), kind, kindOther, String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000), clientId, user.id]
     );
     await saveVenues(t, row.id, where.venues);
     if (template) await applyTemplate(t, row.id, { ...template, features: template.features }, startsAt);
@@ -155,13 +157,15 @@ export async function duplicateEvent(formData) {
   const slug = await uniqueSlug(db, org.id, title, slugify);
   const id = await db.tx(async (t) => {
     const row = await t.one(
-      `insert into events (org_id, slug, title, description, venue, timezone, format, online_url, starts_at, ends_at, status, guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url, client_id)
-       select org_id, $2, $3, description, venue, timezone, format, online_url, starts_at, ends_at, 'draft', guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url, client_id
+      `insert into events (org_id, slug, title, description, venue, timezone, format, online_url, starts_at, ends_at, status, guest_list_visibility, capacity, kind, kind_other, approval_required, google_review_url, agenda, cover_url, client_id, created_by)
+       select org_id, $2, $3, description, venue, timezone, format, online_url, starts_at, ends_at, 'draft', guest_list_visibility, capacity, kind, kind_other, true, google_review_url, agenda, cover_url, client_id, $4
        from events where id = $1 returning id`,
-      [src.id, slug, title]
+      [src.id, slug, title, user.id]
     );
     await t.query('insert into event_features (event_id, feature_key, enabled) select $2, feature_key, enabled from event_features where event_id = $1', [src.id, row.id]);
     await copyVenues(t, src.id, row.id);
+    await copySections(t, src.id, row.id);
+    await copyPageContent(t, src.id, row.id);
     // The registration form and the hero picture come along (an uploaded picture is copied, so the new event does not depend on this one).
     await t.query(
       `insert into event_form_fields (event_id, field_key, builtin, label, kind, options, help, required, enabled, width, position)

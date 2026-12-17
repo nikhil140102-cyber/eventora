@@ -6,18 +6,22 @@ import { db } from '@/lib/db.js';
 import { eventFeatures } from '@/lib/features.js';
 import { BUILTIN, DEFAULT_ACCEPT, DEFAULT_BUTTON, KINDS, SECTION, WIDTHS, builtinOf, ensureFields, kindName, loadFields, loadFormSettings, widthOf } from '@/lib/formfields.js';
 import { HERO_SIZE, SAMPLE_HEROES, coverOf, isOwnCover, isSampleCover, kindLabel, paletteFor } from '@/lib/publicpage.js';
+import { BODY_MAX, MAX_SECTIONS, TITLE_MAX, ensureSections, loadSections } from '@/lib/sections.js';
+import PublicPageContent from '@/components/PublicPageContent.js';
 import './publicpage.css';
 
 // The editor for the public page of an event: the hero picture and the registration form (with its preview).
 // It is shown on the Details tab, under Details and Agenda, when the "Edit the public page here" switch is on. The caller has already checked the event.setup permission.
 export default async function PublicPageEditor({ event: e }) {
   await ensureFields(e.id);
+  await ensureSections(db, e.id);
   const [fields, features, formSettings, own] = await Promise.all([
     loadFields(e.id),
     eventFeatures(e.id),
     loadFormSettings(e.id),
     db.one('select width, height, length(data)::int as bytes from event_cover_images where event_id = $1', [e.id]),
   ]);
+  const sections = await loadSections(db, e.id);
   const cover = coverOf(e);
   const palette = paletteFor(e.slug);
   const using = !cover ? 'none' : isOwnCover(cover) ? 'upload' : isSampleCover(cover) ? 'sample' : 'link';
@@ -31,6 +35,10 @@ export default async function PublicPageEditor({ event: e }) {
     <div className="pp-embed">
       <nav className="subtabs" aria-label="Public page sections">
         <a className="subtab" href="#hero">Hero image</a>
+        <a className="subtab" href="#sections">Sections</a>
+        <a className="subtab" href="#speakers">Speakers</a>
+        <a className="subtab" href="#cards">Cards</a>
+        <a className="subtab" href="#faqs">FAQs</a>
         <a className="subtab" href="#form">Registration form</a>
         {live ? <Link className="subtab" href={`/e/${e.slug}`}>View the public page</Link> : null}
       </nav>
@@ -104,6 +112,46 @@ export default async function PublicPageEditor({ event: e }) {
           ) : null}
         </div>
       </section>
+
+      <section className="card pp-card" id="sections">
+        <h2>Description sections</h2>
+        <p className="muted small">Text blocks on the public page, under the agenda. <b>Session</b> is ready for you: write about the sessions and it appears on the page. Add more sections for anything else guests should read (the venue, who it is for, what to bring). A section with no text is not shown.</p>
+        <div className="pp-secs">
+          {sections.map((sec, i) => (
+            <div key={sec.id} className="pp-secbox" id={`section-${sec.id}`}>
+              <form action={P.saveSection} className="pp-secform">
+                <Hid eventId={e.id} tab="public" id={sec.id} />
+                <div className="pp-l"><label htmlFor={`st-${sec.id}`}>Section title</label><input id={`st-${sec.id}`} name="title" defaultValue={sec.title} maxLength={TITLE_MAX} required /></div>
+                <div className="pp-o"><label htmlFor={`sb-${sec.id}`}>Description</label><textarea id={`sb-${sec.id}`} name="body" rows={5} maxLength={BODY_MAX} defaultValue={sec.body} placeholder="Write what guests should know. Line breaks are kept." /></div>
+                <div className="pp-t">
+                  <span className="muted small">{String(sec.body).trim() ? 'Shown on the public page.' : 'Empty, so not shown yet.'}</span>
+                  <button className="small">Save</button>
+                </div>
+              </form>
+              <div className="pp-seccontrols">
+                <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'up' }} /><button className="secondary small ib" title="Move up" disabled={i === 0} aria-label={`Move ${sec.title} up`}>↑</button></form>
+                <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'down' }} /><button className="secondary small ib" title="Move down" disabled={i === sections.length - 1} aria-label={`Move ${sec.title} down`}>↓</button></form>
+                {sec.kind === 'custom' ? (
+                  <form action={P.deleteSection}><Hid eventId={e.id} tab="public" id={sec.id} /><button className="danger small ib" title="Remove this section" aria-label={`Remove ${sec.title}`} data-confirm="The section and its text are removed from the public page." data-confirm-label="Remove section" data-confirm-title={`Remove "${sec.title}"?`}>✕</button></form>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+        {sections.length < MAX_SECTIONS ? (
+          <form action={P.addSection} className="pp-add">
+            <h3>Add a section</h3>
+            <Hid eventId={e.id} tab="public" />
+            <div className="pp-addgrid">
+              <div><label htmlFor="sec_title">Title</label><input id="sec_title" name="title" maxLength={TITLE_MAX} required placeholder="For example: Who should come" /></div>
+              <div className="pp-wide"><label htmlFor="sec_body">Description</label><textarea id="sec_body" name="body" rows={4} maxLength={BODY_MAX} /></div>
+            </div>
+            <div className="pp-t"><button>Add section</button></div>
+          </form>
+        ) : <p className="muted small">An event can have up to {MAX_SECTIONS} sections.</p>}
+      </section>
+
+      <PublicPageContent event={e} />
 
       <section className="card pp-card" id="form">
         <h2>Registration form</h2>

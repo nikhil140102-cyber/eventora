@@ -35,15 +35,7 @@ export default async function SetupTab({ params, searchParams }) {
         <Hid eventId={e.id} tab="setup" />
         <input type="hidden" name="kind" value={e.kind} />
         <input type="hidden" name="kind_other" value={e.kind_other || ''} />
-        <div className="fgrid one">
-          <label className="fcard">
-            <input type="checkbox" name="approval_required" defaultChecked={e.approval_required} />
-            <span className="fc-ico"><FeatureIcon name="approval" /></span>
-            <span className="fc-txt"><b>Approve registrations first</b><small>Guests see &quot;pending&quot; until you accept them.</small></span>
-            <i className="fc-sw" aria-hidden="true" />
-          </label>
-        </div>
-        <h2 style={{ marginTop: 22 }}>Modules for this event</h2>
+        <h2>Modules for this event</h2>
         <p className="muted small" style={{ margin: '0 0 4px' }}>Modules tagged Recommended are the usual set for a {kindLabel.toLowerCase()}. Switch a module off and its tab disappears from this event (and from the guest portal). Your data is kept if you switch it on again. Details, Setup, Plan, Registrations, Guests, Hosts and Email are always there.</p>
         <div className="fgrid">
           {FEATURES.filter((f) => !f.hidden).map((f, i, all) => (

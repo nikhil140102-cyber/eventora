@@ -8,6 +8,7 @@ def T(n,c,x=''):
     if c: P+=1
     else: F+=1; print('FAIL',n,str(x)[:300])
 E='demo-summit-2027'; D=f'/admin/events/{E}'; PUB=D+'?open=public'
+assert no_review(E), 'could not put the demo event into the no-review state'  # older-event sign-up path (patch 35: new events always review)
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 rc=C(); rc.login('reception@eventora.test')

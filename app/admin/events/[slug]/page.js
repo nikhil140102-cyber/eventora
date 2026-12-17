@@ -2,8 +2,6 @@ import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import { Stat } from '@/components/ui.js';
 import { deleteEvent, duplicateEvent, updateEvent } from '@/app/actions/admin.js';
-import { moveEventToClient } from '@/app/actions/clients.js';
-import { isPlatformUser } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { can } from '@/lib/permissions.js';
 import { toInput, FORMATS } from '@/lib/format.js';
@@ -20,15 +18,14 @@ export default async function EventDetails({ params, searchParams }) {
   const sp = await searchParams;
   const { user, event: e } = await loadAdminEvent(slug);
   const mayDuplicate = await can(user.id, 'event.create');
-  const platform = await isPlatformUser(user.id);
-  const clients = platform ? await db.rows(`select id, name, status from clients order by is_default desc, name`) : [];
-  const owner = platform ? clients.find((c) => c.id === e.client_id) : null;
   const s = await db.one('select * from v_event_dashboard where event_id = $1', [e.id]);
   const features = await eventFeatures(e.id);
   const venues = await venuesOf(db, e);
   // The public page editor (hero picture and registration form) opens under Details and Agenda when its switch is on.
-  const canPublic = await can(user.id, 'event.setup', e.id);
+  // The card only shows while the "Landing page" module is on in Setup for this event.
+  const canPublic = features.has('landing') && (await can(user.id, 'event.setup', e.id));
   const publicOpen = canPublic && sp.open === 'public';
+  const maker = e.created_by ? await db.one('select full_name as name from users where id = $1', [e.created_by]) : null;
   const base = `/admin/events/${e.slug}`;
   const awaiting = (await db.one(`select count(*)::int as n from registrations where event_id = $1 and status = 'pending'`, [e.id])).n;
   return (
@@ -45,7 +42,7 @@ export default async function EventDetails({ params, searchParams }) {
 
       <form action={updateEvent} className="card">
         <h2>Event details</h2>
-        <p className="muted small">Change anything here and press Save. Times are in IST.</p>
+        <p className="muted small">Change anything here and press Save. Times are in IST.{maker ? <> Created by <b>{maker.name}</b>.</> : null}</p>
         <Hid eventId={e.id} />
         <div className="form-grid">
           <div className="span-2"><label htmlFor="title">Title</label><input id="title" name="title" defaultValue={e.title} required /></div>
@@ -80,21 +77,6 @@ export default async function EventDetails({ params, searchParams }) {
           </div>
           {publicOpen ? <PublicPageEditor event={e} /> : null}
         </section>
-      ) : null}
-
-      {platform ? (
-      <form action={moveEventToClient} className="card">
-        <h2>Client</h2>
-        <p className="muted small">This event belongs to <b>{owner?.name || 'a client'}</b>. Only that client's admins and team (and you) can see it. Choose another client to move it, with its guests and registrations; the current client loses access at once.</p>
-        <input type="hidden" name="event_id" value={e.id} /><input type="hidden" name="back" value="event" />
-        <div className="form-grid">
-          <div><label htmlFor="mv_client">Move to</label>
-            <select id="mv_client" name="client_id" defaultValue={e.client_id}>
-              {clients.map((c) => <option key={c.id} value={c.id} disabled={c.status !== 'active'}>{c.name}{c.status !== 'active' ? ' (archived)' : ''}</option>)}
-            </select></div>
-        </div>
-        <button className="secondary" data-confirm="The current client's admins and team will no longer see this event. Its team members who do not belong to the new client lose their access to it." data-confirm-label="Move event" data-confirm-title="Move this event to another client?">Move event</button>
-      </form>
       ) : null}
 
       <div className="grid two pair">

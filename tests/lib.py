@@ -1,4 +1,4 @@
-import re, requests, html, urllib.parse
+import re, requests, html, urllib.parse, os, json, subprocess, time
 B = 'http://localhost:3000'
 ATTR = lambda tag, name: (lambda m: html.unescape(m.group(1)) if m else None)(re.search(r'\b' + name + r'="([^"]*)"', tag))
 
@@ -121,3 +121,27 @@ def pass_code(guest_id, secret='testsecretlongenoughtestsecretlongenough'):
     import hmac, hashlib
     h = guest_id.replace('-', '').lower()
     return 'EVX1.%s.%s' % (h, hmac.new(secret.encode(), ('pass:' + h).encode(), hashlib.sha256).hexdigest()[:12])
+
+
+def no_review(slug='demo-summit-2027'):
+    """Puts one event into the state events had before patch 35: registrations confirmed at once, with no review.
+    Every event made, duplicated or saved in Setup now reviews registrations, so only an older event can be like this; a few suites still test that sign-up path
+    on the demo event. Stops the dev server, changes the row, starts the server again. Returns True when the row was changed."""
+    root = os.path.abspath('..')
+    for _ in range(60):  # the first page that reads the database also creates and fills it, so wait for that
+        try:
+            if requests.get(B + f'/e/{slug}', timeout=60).status_code == 200: break
+        except Exception: pass
+        time.sleep(1)
+    subprocess.run(['pkill', '-f', 'next dev']); time.sleep(3)
+    r = subprocess.run(['node', 'tests/expiry_db.mjs', 'update events set approval_required = false where slug = $1 returning id', json.dumps([slug])], cwd=root, capture_output=True, text=True)
+    ok = False
+    try: ok = len(json.loads(r.stdout.strip().splitlines()[-1])) == 1
+    except Exception: pass
+    env = {**os.environ, 'AUTH_SECRET': 'testsecretlongenoughtestsecretlongenough'}
+    subprocess.Popen(['npx', 'next', 'dev', '-p', '3000'], cwd=root, env=env, stdout=open('/tmp/eventora-test2.log', 'a'), stderr=subprocess.STDOUT, start_new_session=True)
+    for _ in range(90):
+        try:
+            requests.get(B + '/login', timeout=2); break
+        except Exception: time.sleep(1)
+    return ok

@@ -9,6 +9,8 @@ import { loadFields, loadFormSettings } from '@/lib/formfields.js';
 import { eventFeatures } from '@/lib/features.js';
 import { db } from '@/lib/db.js';
 import { venuesOf } from '@/lib/venues.js';
+import { publicSections } from '@/lib/sections.js';
+import { publicContent } from '@/lib/pagecontent.js';
 import { formatOf, whereText } from '@/lib/format.js';
 import { calendarLink, countdown, coverAbs, coverOf, dateText, formatBadge, kindLabel, mapsLink, paletteFor, parseAgenda, seatInfo } from '@/lib/publicpage.js';
 
@@ -81,6 +83,8 @@ export default async function EventPage({ params, searchParams }) {
   // One or more venues. With one, the key-facts strip links to its map; with several, each venue in the Venue section has its own map link.
   const venueList = fmtKey === 'online' ? [] : await venuesOf(db, event);
   const map = venueList.length === 1 ? mapsLink(venueList[0]) : '';
+  const extraSections = await publicSections(db, event.id);
+  const extra = await publicContent(db, event.id);
   const tagline = String(event.description ?? '').split(/\n/)[0].slice(0, 170);
 
   return (
@@ -133,7 +137,7 @@ export default async function EventPage({ params, searchParams }) {
             {agenda.length > 0 ? (
               <section className="ev-sec">
                 <h2>Agenda</h2>
-                <ol className="ev-time">
+                <ol className={`ev-time${agenda.some((r) => r.time && /[-–—]/.test(r.time)) ? ' wide' : ''}`}>
                   {agenda.map((r, i) => r.heading ? (
                     <li key={i} className="ev-day">{r.heading}</li>
                   ) : (
@@ -144,6 +148,56 @@ export default async function EventPage({ params, searchParams }) {
                     </li>
                   ))}
                 </ol>
+              </section>
+            ) : null}
+
+            {extraSections.map((sec) => (
+              <section className="ev-sec" key={sec.id}>
+                <h2>{sec.title}</h2>
+                <div className="ev-about">{sec.body}</div>
+              </section>
+            ))}
+
+            {extra.speakers.length ? (
+              <section className="ev-sec" id="speakers">
+                <h2>Speakers</h2>
+                <ul className="ev-spk">
+                  {extra.speakers.map((sp) => (
+                    <li key={sp.id}>
+                      {sp.show_image && sp.has_image ? <img src={`/e/${event.slug}/speaker/${sp.id}?v=${new Date(sp.image_at).getTime()}`} alt={sp.name} loading="lazy" /> : <span className="ev-spk-ini" aria-hidden="true">{initials(sp.name)}</span>}
+                      <b>{sp.name}</b>
+                      {sp.role ? <em>{sp.role}</em> : null}
+                      {sp.bio ? <p>{sp.bio}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {extra.cards.length ? (
+              <section className="ev-sec ev-cardsec" id="highlights">
+                <div className="ev-cards">
+                  {extra.cards.map((c) => (
+                    <article key={c.id} className="ev-card">
+                      <h3>{c.title}</h3>
+                      {c.body ? <p>{c.body}</p> : null}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {extra.faqs.length ? (
+              <section className="ev-sec" id="faqs">
+                <h2>Questions and answers</h2>
+                <div className="ev-faq">
+                  {extra.faqs.map((f) => (
+                    <details key={f.id}>
+                      <summary>{f.question}</summary>
+                      <p>{f.answer}</p>
+                    </details>
+                  ))}
+                </div>
               </section>
             ) : null}
 
