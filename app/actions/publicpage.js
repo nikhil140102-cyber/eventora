@@ -7,7 +7,7 @@ import { isUuid } from '@/lib/format.js';
 import { audit } from '@/lib/audit.js';
 import { HERO_SIZE, SAMPLE_HEROES } from '@/lib/publicpage.js';
 import { inspectImage, MAX_HERO_BYTES } from '@/lib/herocover.js';
-import { MAX_CARD_ROWS, MAX_FAQS, MAX_SPEAKERS, MAX_SPEAKER_BYTES, SPEAKER_MIN_PX, clean, cleanLine } from '@/lib/pagecontent.js';
+import { CARD_IMAGE_MIN_H, CARD_IMAGE_MIN_W, MAX_CARD_IMAGE_BYTES, MAX_CARD_ROWS, MAX_FAQS, MAX_SPEAKERS, MAX_SPEAKER_BYTES, MAX_TAGLINES, SPEAKER_LINKS, SPEAKER_MIN_PX, TAGLINE_MAX, clean, cleanLine, cleanLink, cleanMapLink } from '@/lib/pagecontent.js';
 import { MAX_SECTIONS, SESSION_TITLE, cleanBody, cleanTitle, ensureSections } from '@/lib/sections.js';
 import { BUILTIN, DEFAULT_ACCEPT, DEFAULT_BUTTON, SECTION, builtinOf, cleanKind, cleanOptions, cleanWidth, ensureFields, httpLink, newKey } from '@/lib/formfields.js';
 
@@ -292,20 +292,65 @@ export async function moveSection(formData) {
   redirect(back(e, {}, '#sections'));
 }
 
+/* ---------- Taglines, cards heading, venue map link ---------- */
+
+export async function saveTaglines(formData) {
+  const { e, user } = await eventOf(formData);
+  const lines = [];
+  for (let i = 1; i <= MAX_TAGLINES; i++) {
+    const t = cleanLine(formData.get(`tagline_${i}`), TAGLINE_MAX);
+    if (t) lines.push(t);
+  }
+  await db.query('update events set taglines = $2 where id = $1', [e.id, lines.join('\n')]);
+  await audit(db, user.id, 'event.taglines.saved', 'event', e.id, { count: lines.length });
+  redirect(back(e, { notice: lines.length ? 'The taglines are saved.' : 'The taglines were cleared, so none show under the title.' }, '#taglines'));
+}
+
+export async function saveCardsHeading(formData) {
+  const { e, user } = await eventOf(formData);
+  const heading = cleanLine(formData.get('cards_heading'), 80);
+  await db.query('update events set cards_heading = $2 where id = $1', [e.id, heading]);
+  await audit(db, user.id, 'event.cards.heading', 'event', e.id, {});
+  redirect(back(e, { notice: heading ? 'The heading above the cards is saved.' : 'The heading was cleared. The cards show without one.' }, '#cards'));
+}
+
+export async function saveMapLink(formData) {
+  const { e, user } = await eventOf(formData);
+  const link = cleanMapLink(formData.get('map_url'));
+  if (link.error) redirect(back(e, { error: link.error }, '#venue-map'));
+  await db.query('update events set map_url = $2 where id = $1', [e.id, link.value]);
+  await audit(db, user.id, 'event.map.saved', 'event', e.id, { set: !!link.value });
+  redirect(back(e, { notice: link.value ? 'The map link is saved. “View on map” and “Open in Maps” now open it.' : 'The map link was removed. Guests get an automatic Google Maps search for the venue.' }, '#venue-map'));
+}
+
 /* ---------- Speakers ---------- */
 
 const flag = (formData, name) => ['on', '1', 'true'].includes(String(formData.get(name) ?? ''));
 
-// A photo from the form, checked by its first bytes. Returns null when no file was chosen; sends the manager back with a message when it is not usable.
-async function speakerPhoto(formData, e, hash) {
-  const file = formData.get('file');
+// A picture from the form (the file field called `key`), checked by its first bytes. Returns null when no file was chosen;
+// sends the manager back with a message when it is not usable.
+async function pickedImage(formData, key, e, hash, { maxBytes, minW, minH, noun }) {
+  const file = formData.get(key);
   if (!file || typeof file === 'string' || !file.size) return null;
-  if (file.size > MAX_SPEAKER_BYTES) redirect(back(e, { error: `That photo is ${(file.size / 1048576).toFixed(1)} MB. Please use one under ${MAX_SPEAKER_BYTES / 1048576} MB.` }, hash));
+  if (file.size > maxBytes) redirect(back(e, { error: `That ${noun} is ${(file.size / 1048576).toFixed(1)} MB. Please use one under ${maxBytes / 1048576} MB.` }, hash));
   const buf = Buffer.from(await file.arrayBuffer());
   const info = inspectImage(buf);
-  if (!info) redirect(back(e, { error: 'Please upload a JPG, PNG or WebP photo.' }, hash));
-  if (info.width < SPEAKER_MIN_PX || info.height < SPEAKER_MIN_PX) redirect(back(e, { error: `That photo is only ${info.width} × ${info.height} px. Please use one at least ${SPEAKER_MIN_PX} × ${SPEAKER_MIN_PX} px.` }, hash));
+  if (!info) redirect(back(e, { error: `Please upload a JPG, PNG or WebP ${noun}.` }, hash));
+  if (info.width < minW || info.height < minH) redirect(back(e, { error: `That ${noun} is only ${info.width} × ${info.height} px. Please use one at least ${minW} × ${minH} px.` }, hash));
   return { buf, mime: info.mime };
+}
+const speakerPhoto = (formData, e, hash, key = 'file') => pickedImage(formData, key, e, hash, { maxBytes: MAX_SPEAKER_BYTES, minW: SPEAKER_MIN_PX, minH: SPEAKER_MIN_PX, noun: 'photo' });
+const cardPicture = (formData, key, e, hash) => pickedImage(formData, key, e, hash, { maxBytes: MAX_CARD_IMAGE_BYTES, minW: CARD_IMAGE_MIN_W, minH: CARD_IMAGE_MIN_H, noun: 'picture' });
+
+// The four optional links of a speaker, or a redirect with the first problem found.
+function speakerLinks(formData, e, hash) {
+  const out = {};
+  for (const spec of SPEAKER_LINKS) {
+    const r = cleanLink(formData.get(spec.field), spec);
+    if (r.error) redirect(back(e, { error: r.error }, hash));
+    out[spec.key] = r.value;
+  }
+  return out;
 }
 
 export async function addSpeaker(formData) {
@@ -317,9 +362,11 @@ export async function addSpeaker(formData) {
   const photo = await speakerPhoto(formData, e, '#speakers');
   const show = flag(formData, 'show_image');
   if (show && !photo) redirect(back(e, { error: 'To show a photo, choose one to upload, or switch “Show photo” off.' }, '#speakers'));
+  const l = speakerLinks(formData, e, '#speakers');
   await db.query(
-    `insert into event_speakers (event_id, position, name, role, bio, show_image, image_mime, image_data, image_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [e.id, count.last + 1, name, cleanLine(formData.get('role'), 160), clean(formData.get('bio'), 1200), show, photo?.mime ?? null, photo?.buf ?? null, photo ? new Date() : null]
+    `insert into event_speakers (event_id, position, name, role, bio, show_image, image_mime, image_data, image_at, linkedin_url, x_url, instagram_url, website_url)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [e.id, count.last + 1, name, cleanLine(formData.get('role'), 160), clean(formData.get('bio'), 1200), show, photo?.mime ?? null, photo?.buf ?? null, photo ? new Date() : null, l.linkedin_url, l.x_url, l.instagram_url, l.website_url]
   );
   await audit(db, user.id, 'event.speaker.added', 'event', e.id, { name });
   redirect(back(e, { notice: `${name} added to the speakers.` }, '#speakers'));
@@ -335,19 +382,22 @@ async function speakerOf(formData, e) {
 export async function saveSpeaker(formData) {
   const { e, user } = await eventOf(formData);
   const sp = await speakerOf(formData, e);
+  const here = `#speaker-${sp.id}`;
   const name = cleanLine(formData.get('name'), 120);
-  if (!name) redirect(back(e, { error: 'A speaker needs a name.' }, '#speakers'));
-  const photo = await speakerPhoto(formData, e, '#speakers');
+  if (!name) redirect(back(e, { error: 'A speaker needs a name.' }, here));
+  const photo = await speakerPhoto(formData, e, here);
   const show = flag(formData, 'show_image');
-  if (show && !photo && !sp.has_image) redirect(back(e, { error: `To show a photo for ${name}, choose one to upload, or switch “Show photo” off.` }, '#speakers'));
+  if (show && !photo && !sp.has_image) redirect(back(e, { error: `To show a photo for ${name}, choose one to upload, or switch “Show photo” off.` }, here));
+  const l = speakerLinks(formData, e, here);
   await db.query(
     `update event_speakers set name = $2, role = $3, bio = $4, show_image = $5,
-       image_mime = coalesce($6, image_mime), image_data = coalesce($7, image_data), image_at = case when $7::bytea is null then image_at else now() end
+       image_mime = coalesce($6, image_mime), image_data = coalesce($7, image_data), image_at = case when $7::bytea is null then image_at else now() end,
+       linkedin_url = $8, x_url = $9, instagram_url = $10, website_url = $11
      where id = $1`,
-    [sp.id, name, cleanLine(formData.get('role'), 160), clean(formData.get('bio'), 1200), show, photo?.mime ?? null, photo?.buf ?? null]
+    [sp.id, name, cleanLine(formData.get('role'), 160), clean(formData.get('bio'), 1200), show, photo?.mime ?? null, photo?.buf ?? null, l.linkedin_url, l.x_url, l.instagram_url, l.website_url]
   );
   await audit(db, user.id, 'event.speaker.saved', 'event', e.id, { name });
-  redirect(back(e, { notice: `${name} saved.` }, '#speakers'));
+  redirect(back(e, { notice: `${name} saved.` }, here));
 }
 
 export async function deleteSpeaker(formData) {
@@ -372,10 +422,19 @@ export async function moveSpeaker(formData) {
   const { e } = await eventOf(formData);
   const sp = await speakerOf(formData, e);
   await moveIn('event_speakers', e, sp.id, str(formData, 'dir') === 'up');
-  redirect(back(e, {}, '#speakers'));
+  redirect(back(e, {}, `#speaker-${sp.id}`));
 }
 
 /* ---------- Cards (two to a row, so always an even number) ---------- */
+
+// Reads one card of a row from the form: its title and text, its optional picture and the switch for it. `have` is true when the card already holds a picture.
+async function cardFields(formData, k, e, hash, have) {
+  const title = cleanLine(formData.get(`title_${k}`), 100);
+  const pic = await cardPicture(formData, `file_${k}`, e, hash);
+  const show = flag(formData, `show_image_${k}`);
+  if (show && !pic && !have) redirect(back(e, { error: `To show a picture on a card, choose one to upload, or switch “Picture above the title” off.` }, hash));
+  return { title, body: clean(formData.get(`body_${k}`), 600), pic, show };
+}
 
 export async function addCardRow(formData) {
   const { e, user } = await eventOf(formData);
@@ -384,10 +443,16 @@ export async function addCardRow(formData) {
   if (!t1 || !t2) redirect(back(e, { error: 'A row has two cards, so both need a title.' }, '#cards'));
   const count = await db.one('select count(*)::int as n, coalesce(max(position), 0) as last from event_cards where event_id = $1', [e.id]);
   if (count.n >= MAX_CARD_ROWS * 2) redirect(back(e, { error: `The page can show up to ${MAX_CARD_ROWS} rows of cards.` }, '#cards'));
+  const a = await cardFields(formData, 'a', e, '#cards', false);
+  const b = await cardFields(formData, 'b', e, '#cards', false);
   await db.tx(async (t) => {
     const base = count.n ? count.last + 1 : 0;
-    await t.query('insert into event_cards (event_id, position, title, body) values ($1,$2,$3,$4)', [e.id, base, t1, clean(formData.get('body_a'), 600)]);
-    await t.query('insert into event_cards (event_id, position, title, body) values ($1,$2,$3,$4)', [e.id, base + 1, t2, clean(formData.get('body_b'), 600)]);
+    for (const [i, c] of [a, b].entries()) {
+      await t.query(
+        'insert into event_cards (event_id, position, title, body, show_image, image_mime, image_data, image_at) values ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [e.id, base + i, c.title, c.body, c.show, c.pic?.mime ?? null, c.pic?.buf ?? null, c.pic ? new Date() : null]
+      );
+    }
   });
   await audit(db, user.id, 'event.cards.added', 'event', e.id, { titles: [t1, t2] });
   redirect(back(e, { notice: 'A row of two cards was added.' }, '#cards'));
@@ -396,7 +461,7 @@ export async function addCardRow(formData) {
 async function cardPair(formData, e) {
   const a = str(formData, 'id_a');
   const b = str(formData, 'id_b');
-  const rows = isUuid(a) && isUuid(b) ? await db.rows('select id, position from event_cards where event_id = $1 and id = any($2::uuid[]) order by position', [e.id, [a, b]]) : [];
+  const rows = isUuid(a) && isUuid(b) ? await db.rows('select id, position, (image_data is not null) as has_image from event_cards where event_id = $1 and id = any($2::uuid[]) order by position', [e.id, [a, b]]) : [];
   if (rows.length !== 2) redirect(back(e, { error: 'That row of cards was not found.' }, '#cards'));
   return rows;
 }
@@ -404,16 +469,23 @@ async function cardPair(formData, e) {
 export async function saveCardRow(formData) {
   const { e, user } = await eventOf(formData);
   const [first, second] = await cardPair(formData, e);
+  const here = `#cards-${first.id}`;
   const mine = { [str(formData, 'id_a')]: 'a', [str(formData, 'id_b')]: 'b' };
-  const t1 = cleanLine(formData.get(`title_${mine[first.id]}`), 100);
-  const t2 = cleanLine(formData.get(`title_${mine[second.id]}`), 100);
-  if (!t1 || !t2) redirect(back(e, { error: 'Both cards in a row need a title.' }, '#cards'));
+  const c1 = await cardFields(formData, mine[first.id], e, here, first.has_image);
+  const c2 = await cardFields(formData, mine[second.id], e, here, second.has_image);
+  if (!c1.title || !c2.title) redirect(back(e, { error: 'Both cards in a row need a title.' }, here));
   await db.tx(async (t) => {
-    await t.query('update event_cards set title = $2, body = $3 where id = $1', [first.id, t1, clean(formData.get(`body_${mine[first.id]}`), 600)]);
-    await t.query('update event_cards set title = $2, body = $3 where id = $1', [second.id, t2, clean(formData.get(`body_${mine[second.id]}`), 600)]);
+    for (const [row, c] of [[first, c1], [second, c2]]) {
+      await t.query(
+        `update event_cards set title = $2, body = $3, show_image = $4,
+           image_mime = coalesce($5, image_mime), image_data = coalesce($6, image_data), image_at = case when $6::bytea is null then image_at else now() end
+         where id = $1`,
+        [row.id, c.title, c.body, c.show, c.pic?.mime ?? null, c.pic?.buf ?? null]
+      );
+    }
   });
-  await audit(db, user.id, 'event.cards.saved', 'event', e.id, { titles: [t1, t2] });
-  redirect(back(e, { notice: 'The cards were saved.' }, '#cards'));
+  await audit(db, user.id, 'event.cards.saved', 'event', e.id, { titles: [c1.title, c2.title] });
+  redirect(back(e, { notice: 'The cards were saved.' }, here));
 }
 
 export async function deleteCardRow(formData) {
@@ -435,7 +507,7 @@ export async function moveCardRow(formData) {
     for (const k of [0, 1]) [list[i + k], list[j + k]] = [list[j + k], list[i + k]];
     await db.tx(async (t) => { for (let k = 0; k < list.length; k++) await t.query('update event_cards set position = $2 where id = $1', [list[k].id, k]); });
   }
-  redirect(back(e, {}, '#cards'));
+  redirect(back(e, {}, `#cards-${first.id}`));
 }
 
 /* ---------- FAQs ---------- */
@@ -467,7 +539,7 @@ export async function saveFaq(formData) {
   if (!question || !answer) redirect(back(e, { error: 'A question needs both its text and an answer.' }, '#faqs'));
   await db.query('update event_faqs set question = $2, answer = $3 where id = $1', [f.id, question, answer]);
   await audit(db, user.id, 'event.faq.saved', 'event', e.id, { question });
-  redirect(back(e, { notice: 'The question was saved.' }, '#faqs'));
+  redirect(back(e, { notice: 'The question was saved.' }, `#faq-${f.id}`));
 }
 
 export async function deleteFaq(formData) {
@@ -482,5 +554,5 @@ export async function moveFaq(formData) {
   const { e } = await eventOf(formData);
   const f = await faqOf(formData, e);
   await moveIn('event_faqs', e, f.id, str(formData, 'dir') === 'up');
-  redirect(back(e, {}, '#faqs'));
+  redirect(back(e, {}, `#faq-${f.id}`));
 }

@@ -176,7 +176,7 @@ add_q(sa,'Tick QA',kind='yesno',width='50'); d=pub(); kt=key_of('Tick QA',d)
 T('a tick box can be 50% wide', kt and row_class(d,kt)=='rf-row rf-check rf-w50', row_class(d,kt or 'x'))
 # a heading takes the whole row and has no width choice
 f=pick(sa,lambda f:'Add heading' in f[2]); post_form(sa,PUB,f,{'label':'Width heading QA'})
-b=bld(); card=re.search(r'id="field-[^"]+" class="pp-field pp-sec[^"]*">(.*?)</form></div>',b,re.S)
+b=bld(); card=re.search(r'id="field-[^"]+" class="pp-field pp-fitem pp-sec[^"]*">(.*?)</details>',b,re.S)
 T('a section heading card has no width choice', bool(card) and 'name="width"' not in card.group(1), '')
 T('a section heading spans the whole row', 'class="rf-sec"' in pub())
 # widths do not change what is saved from a registration

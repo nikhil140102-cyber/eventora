@@ -109,3 +109,51 @@
 .pp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .pp-half { display: grid; gap: 4px; align-content: start; min-width: 0; }
 @media (max-width: 700px) { .pp-spkfields, .pp-pair { grid-template-columns: minmax(0, 1fr); } .pp-seccontrols-wrap { flex-direction: row; } .pp-seccontrols-wrap .pp-seccontrols { flex-direction: row; } }
+
+/* Folding blocks, items and add forms: keep the editor short */
+.pp-block > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; margin: -2px 0; }
+.pp-block > summary::-webkit-details-marker { display: none; }
+.pp-block > summary h2 { margin: 0; flex: 1; }
+.pp-block > summary::after, .pp-item > summary::after, .pp-fsum::after, .pp-addsum::after { content: ''; flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin: -3px 4px 0 0; transition: transform .15s; }
+.pp-block[open] > summary::after, .pp-item[open] > summary::after, .pp-fitem[open] > .pp-fsum::after { transform: rotate(-135deg); margin-top: 3px; }
+.pp-block[open] > summary { margin-bottom: 8px; }
+.pp-sum { font-size: .82rem; color: var(--muted); font-weight: 500; }
+.pp-block > summary:hover h2 { color: var(--accent); }
+.pp-bbody > .muted.small:first-child { margin-top: 0; }
+.pp-item { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.pp-item > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-width: 0; }
+.pp-item > summary::-webkit-details-marker { display: none; }
+.pp-ihead { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.pp-ihead b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-isub { flex: 1; min-width: 0; color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-item > summary .pp-ihead:only-child { flex: 1; }
+.pp-item[open] > summary { border-bottom: 1px solid var(--line); }
+.pp-ibody { padding: 10px 12px 12px; }
+.pp-ibody .pp-secbox { border: 0; padding: 0; background: transparent; }
+.pp-spkpic.pp-sm { width: 34px; height: 34px; font-size: .8rem; flex: none; }
+.pp-addbox { margin-top: 10px; }
+.pp-addsum { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border: 1px dashed var(--line2); border-radius: 10px; padding: 7px 14px; font-weight: 600; font-size: .88rem; color: var(--accent-d); background: transparent; }
+.pp-addsum::after { display: none; }
+.pp-addsum::-webkit-details-marker { display: none; }
+.pp-addsum:hover { border-color: var(--accent); background: var(--accent2); }
+.pp-addbox[open] > .pp-addsum { margin-bottom: 8px; }
+.pp-addbox.pp-nosum > summary { display: none; }
+.pp-toolbar { margin-top: 10px; }
+.pp-toolbar button { margin: 0; }
+.pp-rowbtns { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.pp-rowbtns button { margin: 0; }
+.pp-inline { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 8px 0 4px; }
+.pp-inline > div { flex: 1; min-width: 220px; }
+.pp-inline button { margin: 0 0 1px; }
+.pp-imgopt { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; margin: 0 0 6px; }
+.pp-imgopt .tog { margin-top: 0; }
+.pp-imgopt .pp-ifon { display: none; }
+.pp-imgopt:has(.tog input:checked) .pp-ifon { display: grid; }
+.pp-links { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; margin-top: 4px; }
+.pp-fitem > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pp-fitem > summary::-webkit-details-marker { display: none; }
+.pp-fitem > summary::after { margin-left: auto; }
+.pp-flabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
+.pp-fitem[open] > summary { padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.pp-fitem > .pp-fhead { margin-bottom: 2px; }
+@media (max-width: 700px) { .pp-links { grid-template-columns: minmax(0, 1fr); } }

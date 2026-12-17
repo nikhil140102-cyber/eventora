@@ -10,7 +10,7 @@ import { eventFeatures } from '@/lib/features.js';
 import { db } from '@/lib/db.js';
 import { venuesOf } from '@/lib/venues.js';
 import { publicSections } from '@/lib/sections.js';
-import { publicContent } from '@/lib/pagecontent.js';
+import { publicContent, taglinesOf } from '@/lib/pagecontent.js';
 import { formatOf, whereText } from '@/lib/format.js';
 import { calendarLink, countdown, coverAbs, coverOf, dateText, formatBadge, kindLabel, mapsLink, paletteFor, parseAgenda, seatInfo } from '@/lib/publicpage.js';
 
@@ -57,6 +57,20 @@ function CoverArt() {
   );
 }
 
+// Small icons for a speaker's links (Tabler brand icons, and the Lucide globe for a website).
+const SOCIAL = {
+  linkedin_url: { label: 'LinkedIn', paths: ['M8 11v5', 'M8 8v.01', 'M12 16v-5', 'M16 16v-3a2 2 0 1 0 -4 0', 'M3 7a4 4 0 0 1 4 -4h10a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-10a4 4 0 0 1 -4 -4l0 -10'] },
+  x_url: { label: 'X', paths: ['M4 4l11.733 16h4.267l-11.733 -16l-4.267 0', 'M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772'] },
+  instagram_url: { label: 'Instagram', paths: ['M3 7a4 4 0 0 1 4 -4h10a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-10a4 4 0 0 1 -4 -4l0 -10', 'M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 0 0 -7 0', 'M17 7v.01'] },
+  website_url: { label: 'Website', paths: ['M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20', 'M2 12h20'], circle: true },
+};
+const SocialIcon = ({ k }) => (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {SOCIAL[k].circle ? <circle cx="12" cy="12" r="10" /> : null}
+    {SOCIAL[k].paths.map((d) => <path key={d} d={d} />)}
+  </svg>
+);
+
 const initials = (n) => String(n ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
 export default async function EventPage({ params, searchParams }) {
@@ -82,10 +96,11 @@ export default async function EventPage({ params, searchParams }) {
   const calendar = calendarLink(event, fmtKey === 'online' ? 'Online' : venue);
   // One or more venues. With one, the key-facts strip links to its map; with several, each venue in the Venue section has its own map link.
   const venueList = fmtKey === 'online' ? [] : await venuesOf(db, event);
-  const map = venueList.length === 1 ? mapsLink(venueList[0]) : '';
+  const mapOne = String(event.map_url ?? '').trim();
+  const map = venueList.length === 1 ? (mapOne || mapsLink(venueList[0])) : '';
   const extraSections = await publicSections(db, event.id);
   const extra = await publicContent(db, event.id);
-  const tagline = String(event.description ?? '').split(/\n/)[0].slice(0, 170);
+  const taglines = taglinesOf(event.taglines);
 
   return (
     <Shell bare>
@@ -99,7 +114,7 @@ export default async function EventPage({ params, searchParams }) {
             {soon && !soon.past ? <span className={`ev-chip ghost${soon.soon || soon.live ? ' hot' : ''}`}>{soon.text}</span> : null}
           </div>
           <h1>{event.title}</h1>
-          {tagline ? <p className="ev-lead">{tagline}</p> : null}
+          {taglines.length ? <ul className="ev-taglines">{taglines.map((t, i) => <li key={i}>{t}</li>)}</ul> : null}
           <div className="ev-cta">
             {open ? <a className="btn ev-go" href="#register">Register now</a> : <span className="ev-chip ghost">Registration is closed</span>}
             {calendar ? <a className="btn ev-ghost" href={calendar} target="_blank" rel="noopener noreferrer">Add to calendar</a> : null}
@@ -162,28 +177,57 @@ export default async function EventPage({ params, searchParams }) {
               <section className="ev-sec" id="speakers">
                 <h2>Speakers</h2>
                 <ul className="ev-spk">
-                  {extra.speakers.map((sp) => (
-                    <li key={sp.id}>
-                      {sp.show_image && sp.has_image ? <img src={`/e/${event.slug}/speaker/${sp.id}?v=${new Date(sp.image_at).getTime()}`} alt={sp.name} loading="lazy" /> : <span className="ev-spk-ini" aria-hidden="true">{initials(sp.name)}</span>}
-                      <b>{sp.name}</b>
-                      {sp.role ? <em>{sp.role}</em> : null}
-                      {sp.bio ? <p>{sp.bio}</p> : null}
-                    </li>
-                  ))}
+                  {extra.speakers.map((sp) => {
+                    const links = Object.keys(SOCIAL).filter((k) => sp[k]);
+                    return (
+                      <li key={sp.id}>
+                        <div className="ev-spk-pic">{sp.show_image && sp.has_image ? <img src={`/e/${event.slug}/speaker/${sp.id}?v=${new Date(sp.image_at).getTime()}`} alt={sp.name} loading="lazy" /> : <span className="ev-spk-ini" aria-hidden="true">{initials(sp.name)}</span>}</div>
+                        <div className="ev-spk-body">
+                          <b>{sp.name}</b>
+                          {sp.role ? <em>{sp.role}</em> : null}
+                          {sp.bio ? <p>{sp.bio}</p> : null}
+                          {links.length ? (
+                            <div className="ev-spk-links">
+                              {links.map((k) => <a key={k} href={sp[k]} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${sp.name} on ${SOCIAL[k].label}`.replace(' on Website', ' website')} title={SOCIAL[k].label}><SocialIcon k={k} /></a>)}
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ) : null}
 
             {extra.cards.length ? (
               <section className="ev-sec ev-cardsec" id="highlights">
+                {extra.cardsHeading ? <h2>{extra.cardsHeading}</h2> : null}
                 <div className="ev-cards">
-                  {extra.cards.map((c) => (
-                    <article key={c.id} className="ev-card">
-                      <h3>{c.title}</h3>
-                      {c.body ? <p>{c.body}</p> : null}
-                    </article>
-                  ))}
+                  {extra.cards.map((c) => {
+                    const pic = c.show_image && c.has_image;
+                    return (
+                      <article key={c.id} className={`ev-card${pic ? ' has-img' : ''}`}>
+                        {pic ? <img className="ev-card-img" src={`/e/${event.slug}/card/${c.id}?v=${new Date(c.image_at).getTime()}`} alt="" loading="lazy" /> : null}
+                        <h3>{c.title}</h3>
+                        {c.body ? <p>{c.body}</p> : null}
+                      </article>
+                    );
+                  })}
                 </div>
+              </section>
+            ) : null}
+
+            {venueList.length ? (
+              <section className="ev-sec">
+                <h2>{venueList.length > 1 ? 'Venues' : 'Venue'}</h2>
+                {venueList.map((v) => (
+                  <div className="ev-venue" key={v} style={venueList.length > 1 ? { marginBottom: 10 } : undefined}>
+                    <div className="ev-pin"><Icon name="where" /></div>
+                    <div><b>{v}</b>{venueList.length === 1 ? <span className="muted small">{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register.' : 'Directions are one tap away on your phone.'}</span> : null}</div>
+                    <a className="btn secondary small" href={venueList.length === 1 && mapOne ? mapOne : mapsLink(v)} target="_blank" rel="noopener noreferrer">Open in Maps</a>
+                  </div>
+                ))}
+                {venueList.length > 1 ? <p className="muted small" style={{ margin: '4px 0 0' }}>{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register. ' : ''}Directions are one tap away on your phone.</p> : null}
               </section>
             ) : null}
 
@@ -198,20 +242,6 @@ export default async function EventPage({ params, searchParams }) {
                     </details>
                   ))}
                 </div>
-              </section>
-            ) : null}
-
-            {venueList.length ? (
-              <section className="ev-sec">
-                <h2>{venueList.length > 1 ? 'Venues' : 'Venue'}</h2>
-                {venueList.map((v) => (
-                  <div className="ev-venue" key={v} style={venueList.length > 1 ? { marginBottom: 10 } : undefined}>
-                    <div className="ev-pin"><Icon name="where" /></div>
-                    <div><b>{v}</b>{venueList.length === 1 ? <span className="muted small">{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register.' : 'Directions are one tap away on your phone.'}</span> : null}</div>
-                    <a className="btn secondary small" href={mapsLink(v)} target="_blank" rel="noopener noreferrer">Open in Maps</a>
-                  </div>
-                ))}
-                {venueList.length > 1 ? <p className="muted small" style={{ margin: '4px 0 0' }}>{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register. ' : ''}Directions are one tap away on your phone.</p> : null}
               </section>
             ) : null}
 

@@ -30,8 +30,6 @@ export default async function SetupTab({ params, searchParams }) {
   return (
     <EventFrame event={e} tab="setup" sp={sp}>
       <form action={S.saveSetup} className="card">
-        <h2>What this event needs</h2>
-        <p className="muted small">Switch on only what this event uses. Guests see only those sections. An evening event can be as light as a landing page and feedback, while a one- or two-day MICE or off-site event usually also needs travel, documents and support.</p>
         <Hid eventId={e.id} tab="setup" />
         <input type="hidden" name="kind" value={e.kind} />
         <input type="hidden" name="kind_other" value={e.kind_other || ''} />

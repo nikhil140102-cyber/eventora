@@ -8,6 +8,9 @@ import { BUILTIN, DEFAULT_ACCEPT, DEFAULT_BUTTON, KINDS, SECTION, WIDTHS, builti
 import { HERO_SIZE, SAMPLE_HEROES, coverOf, isOwnCover, isSampleCover, kindLabel, paletteFor } from '@/lib/publicpage.js';
 import { BODY_MAX, MAX_SECTIONS, TITLE_MAX, ensureSections, loadSections } from '@/lib/sections.js';
 import PublicPageContent from '@/components/PublicPageContent.js';
+import PpOpen from '@/components/PpOpen.js';
+import { AddBox, Block, Item } from '@/components/PpBlock.js';
+import { MAX_TAGLINES, TAGLINE_MAX, taglinesOf } from '@/lib/pagecontent.js';
 import './publicpage.css';
 
 // The editor for the public page of an event: the hero picture and the registration form (with its preview).
@@ -15,12 +18,14 @@ import './publicpage.css';
 export default async function PublicPageEditor({ event: e }) {
   await ensureFields(e.id);
   await ensureSections(db, e.id);
-  const [fields, features, formSettings, own] = await Promise.all([
+  const [fields, features, formSettings, own, tg] = await Promise.all([
     loadFields(e.id),
     eventFeatures(e.id),
     loadFormSettings(e.id),
     db.one('select width, height, length(data)::int as bytes from event_cover_images where event_id = $1', [e.id]),
+    db.one('select taglines from events where id = $1', [e.id]),
   ]);
+  const taglines = taglinesOf(tg?.taglines);
   const sections = await loadSections(db, e.id);
   const cover = coverOf(e);
   const palette = paletteFor(e.slug);
@@ -33,19 +38,21 @@ export default async function PublicPageEditor({ event: e }) {
 
   return (
     <div className="pp-embed">
+      <PpOpen k={Date.now()} />
       <nav className="subtabs" aria-label="Public page sections">
         <a className="subtab" href="#hero">Hero image</a>
+        <a className="subtab" href="#taglines">Taglines</a>
         <a className="subtab" href="#sections">Sections</a>
         <a className="subtab" href="#speakers">Speakers</a>
         <a className="subtab" href="#cards">Cards</a>
+        <a className="subtab" href="#venue-map">Venue map</a>
         <a className="subtab" href="#faqs">FAQs</a>
         <a className="subtab" href="#form">Registration form</a>
         {live ? <Link className="subtab" href={`/e/${e.slug}`}>View the public page</Link> : null}
       </nav>
       {!live ? <p className="alert info">This event is {e.status === 'closed' ? 'closed' : 'not open for registration yet'}. Guests can only see the public page while its status is <b>Open for registration</b> (change the Status above). You can get everything ready here first.</p> : null}
 
-      <section className="card pp-card" id="hero">
-        <h2>Hero image</h2>
+      <Block id="hero" title="Hero image" note={using === 'none' ? 'Designed cover' : using === 'upload' ? 'Your upload' : using === 'sample' ? 'Sample picture' : 'Web link'}>
         <p className="muted small">The wide picture at the top of the public event page. It is also the banner guests see after they log in. Pick one of our sample pictures, or upload your own.</p>
 
         <div className="pp-top">
@@ -111,50 +118,62 @@ export default async function PublicPageEditor({ event: e }) {
             <form action={P.clearHero}><Hid eventId={e.id} tab="public" /><button className="danger small" data-confirm="The public page goes back to Eventora's designed cover." data-confirm-label="Remove picture" data-confirm-title="Remove the hero picture?">Remove the picture</button></form>
           ) : null}
         </div>
-      </section>
+      </Block>
 
-      <section className="card pp-card" id="sections">
-        <h2>Description sections</h2>
+      <Block id="taglines" title="Taglines" note={taglines.length ? `${taglines.length} ${taglines.length === 1 ? 'line' : 'lines'}` : 'None yet, so none show'}>
+        <p className="muted small">Two or three short lines shown right under the event title at the top of the public page. The “About this event” text on the page comes from the event <b>Description</b> on this tab, so it is not repeated here. Leave all three empty to show no taglines.</p>
+        <form action={P.saveTaglines} className="pp-secform">
+          <Hid eventId={e.id} tab="public" />
+          {Array.from({ length: MAX_TAGLINES }, (_, i) => (
+            <div key={i} className="pp-l"><label htmlFor={`tg-${i + 1}`}>Tagline {i + 1}{i > 0 ? <span className="rf-opt"> (optional)</span> : null}</label><input id={`tg-${i + 1}`} name={`tagline_${i + 1}`} defaultValue={taglines[i] ?? ''} maxLength={TAGLINE_MAX} placeholder={i === 0 ? 'For example: Find with Acme. Fix with Beta.' : ''} /></div>
+          ))}
+          <div className="pp-t"><span className="muted small">The first line is shown larger.</span><button className="small">Save taglines</button></div>
+        </form>
+      </Block>
+
+      <Block id="sections" title="Description sections" note={`${sections.length} ${sections.length === 1 ? 'section' : 'sections'}`}>
         <p className="muted small">Text blocks on the public page, under the agenda. <b>Session</b> is ready for you: write about the sessions and it appears on the page. Add more sections for anything else guests should read (the venue, who it is for, what to bring). A section with no text is not shown.</p>
         <div className="pp-secs">
           {sections.map((sec, i) => (
-            <div key={sec.id} className="pp-secbox" id={`section-${sec.id}`}>
-              <form action={P.saveSection} className="pp-secform">
-                <Hid eventId={e.id} tab="public" id={sec.id} />
-                <div className="pp-l"><label htmlFor={`st-${sec.id}`}>Section title</label><input id={`st-${sec.id}`} name="title" defaultValue={sec.title} maxLength={TITLE_MAX} required /></div>
-                <div className="pp-o"><label htmlFor={`sb-${sec.id}`}>Description</label><textarea id={`sb-${sec.id}`} name="body" rows={5} maxLength={BODY_MAX} defaultValue={sec.body} placeholder="Write what guests should know. Line breaks are kept." /></div>
-                <div className="pp-t">
-                  <span className="muted small">{String(sec.body).trim() ? 'Shown on the public page.' : 'Empty, so not shown yet.'}</span>
-                  <button className="small">Save</button>
+            <Item key={sec.id} id={`section-${sec.id}`} head={<b>{sec.title}</b>} sub={String(sec.body).trim() ? 'Shown on the page' : 'Empty, not shown'}>
+              <div className="pp-secbox">
+                <form action={P.saveSection} className="pp-secform">
+                  <Hid eventId={e.id} tab="public" id={sec.id} />
+                  <div className="pp-l"><label htmlFor={`st-${sec.id}`}>Section title</label><input id={`st-${sec.id}`} name="title" defaultValue={sec.title} maxLength={TITLE_MAX} required /></div>
+                  <div className="pp-o"><label htmlFor={`sb-${sec.id}`}>Description</label><textarea id={`sb-${sec.id}`} name="body" rows={5} maxLength={BODY_MAX} defaultValue={sec.body} placeholder="Write what guests should know. Line breaks are kept." /></div>
+                  <div className="pp-t">
+                    <span className="muted small">{String(sec.body).trim() ? 'Shown on the public page.' : 'Empty, so not shown yet.'}</span>
+                    <button className="small">Save</button>
+                  </div>
+                </form>
+                <div className="pp-seccontrols">
+                  <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'up' }} /><button className="secondary small ib" title="Move up" disabled={i === 0} aria-label={`Move ${sec.title} up`}>↑</button></form>
+                  <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'down' }} /><button className="secondary small ib" title="Move down" disabled={i === sections.length - 1} aria-label={`Move ${sec.title} down`}>↓</button></form>
+                  {sec.kind === 'custom' ? (
+                    <form action={P.deleteSection}><Hid eventId={e.id} tab="public" id={sec.id} /><button className="danger small ib" title="Remove this section" aria-label={`Remove ${sec.title}`} data-confirm="The section and its text are removed from the public page." data-confirm-label="Remove section" data-confirm-title={`Remove "${sec.title}"?`}>✕</button></form>
+                  ) : null}
                 </div>
-              </form>
-              <div className="pp-seccontrols">
-                <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'up' }} /><button className="secondary small ib" title="Move up" disabled={i === 0} aria-label={`Move ${sec.title} up`}>↑</button></form>
-                <form action={P.moveSection}><Hid eventId={e.id} tab="public" id={sec.id} extra={{ dir: 'down' }} /><button className="secondary small ib" title="Move down" disabled={i === sections.length - 1} aria-label={`Move ${sec.title} down`}>↓</button></form>
-                {sec.kind === 'custom' ? (
-                  <form action={P.deleteSection}><Hid eventId={e.id} tab="public" id={sec.id} /><button className="danger small ib" title="Remove this section" aria-label={`Remove ${sec.title}`} data-confirm="The section and its text are removed from the public page." data-confirm-label="Remove section" data-confirm-title={`Remove "${sec.title}"?`}>✕</button></form>
-                ) : null}
               </div>
-            </div>
+            </Item>
           ))}
         </div>
         {sections.length < MAX_SECTIONS ? (
-          <form action={P.addSection} className="pp-add">
-            <h3>Add a section</h3>
-            <Hid eventId={e.id} tab="public" />
-            <div className="pp-addgrid">
-              <div><label htmlFor="sec_title">Title</label><input id="sec_title" name="title" maxLength={TITLE_MAX} required placeholder="For example: Who should come" /></div>
-              <div className="pp-wide"><label htmlFor="sec_body">Description</label><textarea id="sec_body" name="body" rows={4} maxLength={BODY_MAX} /></div>
-            </div>
-            <div className="pp-t"><button>Add section</button></div>
-          </form>
+          <AddBox label="+ Add a section">
+            <form action={P.addSection} className="pp-add">
+              <Hid eventId={e.id} tab="public" />
+              <div className="pp-addgrid">
+                <div><label htmlFor="sec_title">Title</label><input id="sec_title" name="title" maxLength={TITLE_MAX} required placeholder="For example: Who should come" /></div>
+                <div className="pp-wide"><label htmlFor="sec_body">Description</label><textarea id="sec_body" name="body" rows={4} maxLength={BODY_MAX} /></div>
+              </div>
+              <div className="pp-t"><button>Add section</button></div>
+            </form>
+          </AddBox>
         ) : <p className="muted small">An event can have up to {MAX_SECTIONS} sections.</p>}
-      </section>
+      </Block>
 
       <PublicPageContent event={e} />
 
-      <section className="card pp-card" id="form">
-        <h2>Registration form</h2>
+      <Block id="form" title="Registration form" note={`${questions} ${questions === 1 ? 'question' : 'questions'}`}>
         <p className="muted small">Choose what guests are asked when they register for <b>{e.title}</b>. Start from the standard form or a blank one. Name and email are always asked. Guests are never asked for a password: their login is emailed to them, and you can set or reset it from the Registrations table. Change or remove any other question, add your own, add a section heading to group them, and move things with the arrows. The preview on the right shows what guests will see. The questions you add also become columns on the Registrations, Guests and Hosts tabs.</p>
         {mealsOn ? null : <p className="alert info" style={{ margin: '8px 0' }}>Meals is switched off for this event, so the food questions start hidden. Turn Meals on in Setup to ask for Veg / Non-veg and allergies.</p>}
 
@@ -165,11 +184,16 @@ export default async function PublicPageEditor({ event: e }) {
               const locked = !!bi?.locked;
               const sec = f.kind === SECTION;
               return (
-                <div key={f.id} id={`field-${f.id}`} className={`pp-field${sec ? ' pp-sec' : ''}${f.chosen && !f.meals_off ? '' : ' off'}`}>
-                  <div className="pp-fhead">
+                <details key={f.id} id={`field-${f.id}`} className={`pp-field pp-fitem${sec ? ' pp-sec' : ''}${f.chosen && !f.meals_off ? '' : ' off'}`}>
+                  <summary className="pp-fsum">
                     <span className="pp-num">{i + 1}</span>
+                    <b className="pp-flabel">{f.label}</b>
                     <span className="pp-ktag">{sec ? 'Section heading' : kindName(f.kind)}</span>
                     {locked ? <span className="pp-lock">Always asked</span> : f.builtin ? <span className="pp-lock">Standard</span> : null}
+                    {!sec && f.required && !locked ? <span className="pp-ktag">Required</span> : null}
+                    {f.chosen && !f.meals_off ? null : <span className="pp-ktag">Hidden</span>}
+                  </summary>
+                  <div className="pp-fhead">
                     <span className="pp-sp" />
                     <form action={P.moveFormField}><Hid eventId={e.id} tab="public" id={f.id} extra={{ dir: 'up' }} /><button className="secondary small ib" title="Move up" disabled={i === 0} aria-label="Move up">↑</button></form>
                     <form action={P.moveFormField}><Hid eventId={e.id} tab="public" id={f.id} extra={{ dir: 'down' }} /><button className="secondary small ib" title="Move down" disabled={i === fields.length - 1} aria-label="Move down">↓</button></form>
@@ -200,7 +224,7 @@ export default async function PublicPageEditor({ event: e }) {
                       <button className="small">Save</button>
                     </div>
                   </form>
-                </div>
+                </details>
               );
             })}
 
@@ -219,6 +243,7 @@ export default async function PublicPageEditor({ event: e }) {
               </div>
             ) : null}
 
+            <AddBox label="+ Add a section heading">
             <form action={P.addFormSection} className="pp-add pp-addsec">
               <h3>Add a section heading</h3>
               <p className="muted small" style={{ margin: '0 0 8px' }}>A title with an optional line of text. It groups the questions under it and is not a question, so nothing is asked.</p>
@@ -229,7 +254,9 @@ export default async function PublicPageEditor({ event: e }) {
               </div>
               <div className="pp-t"><button>Add heading</button></div>
             </form>
+            </AddBox>
 
+            <AddBox label="+ Add a question">
             <form action={P.addFormField} className="pp-add">
               <h3>Add a question</h3>
               <Hid eventId={e.id} tab="public" />
@@ -242,8 +269,10 @@ export default async function PublicPageEditor({ event: e }) {
               </div>
               <div className="pp-t"><label className="tog"><input type="checkbox" name="required" /><i /> Required</label><button>Add question</button></div>
             </form>
+            </AddBox>
 
-            <form action={P.saveFormSettings} className="pp-add pp-end" id="form-end">
+            <AddBox label="End of the form: acceptance box and button text" id="form-end">
+            <form action={P.saveFormSettings} className="pp-add pp-end">
               <h3>End of the form</h3>
               <p className="muted small" style={{ margin: '0 0 8px' }}>Ask guests to accept something before they register (for example your terms or a code of conduct), and change the words on the button.</p>
               <Hid eventId={e.id} tab="public" />
@@ -255,6 +284,7 @@ export default async function PublicPageEditor({ event: e }) {
               </div>
               <div className="pp-t"><span className="muted small">Leave the text boxes empty to use the standard words.</span><button>Save</button></div>
             </form>
+            </AddBox>
 
             <div className="pp-reset">
               <form action={P.resetFormFields}>
@@ -279,7 +309,7 @@ export default async function PublicPageEditor({ event: e }) {
             </div>
           </aside>
         </div>
-      </section>
+      </Block>
     </div>
   );
 }
