@@ -23,7 +23,7 @@ export async function GET(req, { params }) {
   const section = String((sp.section || ['schedule'])[0]).toLowerCase();
   const user = await getCurrentUser();
   if (!user || user.must_change_password) return say('Unauthorised', 401);
-  const event = await db.one('select id, slug, title, timezone, venue, starts_at, ends_at from events where slug = $1', [slug]);
+  const event = await db.one('select id, slug, title, timezone, venue, starts_at, ends_at from events where slug = $1 and deleted_at is null', [slug]);
   if (!event) return say('Forbidden', 403);
   if (format !== 'xlsx' && format !== 'csv') return say('Unknown format: use xlsx or csv', 400);
   if (section !== 'all' && !partOf(section)) return say('Unknown section: use schedule, cab, flight, hotel, meals or all', 400);

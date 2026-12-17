@@ -4,7 +4,7 @@ import RowEdit from '@/components/RowEdit.js';
 import { Stat } from '@/components/ui.js';
 import * as M from '@/app/actions/eventora.js';
 import { db } from '@/lib/db.js';
-import { toInput } from '@/lib/format.js';
+import { minFromEvent, toInput } from '@/lib/format.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { DIET_LABEL } from '@/lib/formfields.js';
 import FilterBar from '@/components/FilterBar.js';
@@ -104,7 +104,7 @@ export default async function MealsTab({ params, searchParams }) {
                   <td><input form={fid} name="day_no" type="number" min="1" max="60" defaultValue={m.day_no} style={{ width: 70 }} /></td>
                   <td>{mealSelect(fid, m.meal)}</td>
                   <td>{forSelect(fid, m)}</td>
-                  <td><input form={fid} name="starts_at" type="datetime-local" defaultValue={toInput(m.starts_at)} /></td>
+                  <td><input form={fid} name="starts_at" type="datetime-local" min={minFromEvent(e.starts_at, toInput(m.starts_at))} defaultValue={toInput(m.starts_at)} /></td>
                   <td><input form={fid} name="place" defaultValue={m.place} /></td>
                   <td style={{ minWidth: 240 }}><input form={fid} name="menu" defaultValue={m.menu} /></td>
                   <td><input form={fid} name="dietary" defaultValue={m.dietary} placeholder="Jain, vegan, nut allergy..." /></td>
@@ -129,7 +129,7 @@ export default async function MealsTab({ params, searchParams }) {
           <div><label htmlFor="m_for">For (guest, host or everyone)</label>
             <select id="m_for" name="guest_id" defaultValue="all"><option value="all">Everyone (the whole event)</option>{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
           </div>
-          <div><label htmlFor="m_time">Time</label><input id="m_time" name="starts_at" type="datetime-local" /></div>
+          <div><label htmlFor="m_time">Time</label><input id="m_time" name="starts_at" type="datetime-local" min={minFromEvent(e.starts_at)} /></div>
           <div><label htmlFor="m_place">Place</label><input id="m_place" name="place" placeholder="Poolside lawn" /></div>
           <div className="span-2"><label htmlFor="m_menu">Menu</label><input id="m_menu" name="menu" placeholder="Welcome drink, live chaat counter, thali, dessert" /></div>
           <div><label htmlFor="m_diet">Dietary notes</label><input id="m_diet" name="dietary" /></div>

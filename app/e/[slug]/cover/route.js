@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(_req, { params }) {
   const { slug } = await params;
   const row = await db.one(
-    `select c.mime, c.data, e.status from event_cover_images c join events e on e.id = c.event_id where e.slug = $1`,
+    `select c.mime, c.data, e.status from event_cover_images c join events e on e.id = c.event_id where e.slug = $1 and e.deleted_at is null`,
     [String(slug || '')]
   );
   if (!row) return new Response('Not found.', { status: 404 });

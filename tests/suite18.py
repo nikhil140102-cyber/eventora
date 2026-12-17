@@ -23,7 +23,7 @@ T('registration form fields unchanged, and no password boxes', all(f'name="{n}"'
 T('Eventora footer', 'Hosted on' in d)
 T('page title and share text use the event', '<title>Eventora Demo Summit 2027' in d and 'og:title' in d)
 # cover picture (set from the Public page tab, see suite21 for the full set of checks)
-PUB=f'/admin/events/{E}/public'
+PUB=f'/admin/events/{E}?open=public'
 T('event details form no longer has the cover link field', 'name="cover_url"' not in sa.get(f'/admin/events/{E}').text)
 r=sa.post(PUB,['cover_url'],{'cover_url':'http://insecure.example/a.jpg'})
 T('http cover link refused', 'https://' in sa.loc(r) and 'error' in sa.loc(r), sa.loc(r))

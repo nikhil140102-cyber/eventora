@@ -14,7 +14,7 @@ export async function GET(req, { params }) {
   const spec = IMPORTS[kind];
   const user = await getCurrentUser();
   if (!user || user.must_change_password) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  const event = await db.one('select id, slug from events where slug = $1', [slug]);
+  const event = await db.one('select id, slug from events where slug = $1 and deleted_at is null', [slug]);
   if (!event || !spec || !(await can(user.id, spec.perm, event.id))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   return new NextResponse(templateCsv(spec.columns, spec.example), {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${event.slug}-${kind}-template.csv"`, 'Cache-Control': 'no-store' },

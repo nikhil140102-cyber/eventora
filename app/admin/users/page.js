@@ -23,7 +23,7 @@ export default async function UsersPage({ searchParams }) {
   // An admin sees and manages only the people who belong to their own client(s). A Super Admin sees everyone.
   const scope = await clientFilter(me.id);
   const clients = await clientChoices(me.id);
-  const events = await db.rows('select id, title, client_id from events where ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [scope]);
+  const events = await db.rows('select id, title, client_id from events where deleted_at is null and ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [scope]);
   const users = await db.rows(
     `select u.id, u.full_name, u.email, u.company, u.status, u.last_login_at,
             coalesce((select json_agg(json_build_object('role', r.name, 'event', e.title) order by r.name)

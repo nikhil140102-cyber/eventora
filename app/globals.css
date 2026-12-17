@@ -1475,3 +1475,27 @@ html[data-theme="dark"] .hm-filters a.on { background: #fff; color: #14122b; bor
 /* Hotel reception: ID documents beside each guest */
 .doc-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: .88rem; }
 .desk-state { white-space: nowrap; }
+
+/* Several venues on the event form: one box per venue, a small remove button beside it, and a button to add one more. */
+.venue-box { min-width: 0; }
+.venue-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.venue-row input { flex: 1; min-width: 0; }
+.venue-row .ib { flex: none; margin: 0; }
+.venue-add { margin-top: 0; }
+
+/* The Public page switch under Details and Agenda: a link that looks like a switch, so the editor below it opens and closes. */
+.pp-toggle-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.pp-toggle-head h2 { margin: 0 0 4px; }
+.pp-toggle-head p { margin: 0; }
+.pp-switch { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--muted, inherit); text-decoration: none; flex: none; padding: 4px 2px; }
+.pp-switch i { width: 34px; height: 20px; border-radius: 99px; background: var(--line2); position: relative; transition: background .2s; flex-shrink: 0; }
+.pp-switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.pp-switch.on { color: var(--accent); }
+.pp-switch.on i { background: var(--accent); } .pp-switch.on i::after { transform: translateX(14px); }
+.pp-embed { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+
+/* Events page: status filter chips and the Bin. */
+.ev-filter { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; align-items: center; }
+.ev-count { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 99px; background: var(--accent2); color: var(--accent-d); font-size: .75rem; text-align: center; }
+.chip-link.act .ev-count { background: rgba(255,255,255,.25); color: #fff; }
+.ev-binlink { margin-left: auto; }

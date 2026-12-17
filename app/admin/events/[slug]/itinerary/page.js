@@ -7,7 +7,7 @@ import ImportBox from '@/components/ImportBox.js';
 import FilterBar from '@/components/FilterBar.js';
 import * as S from '@/app/actions/setup.js';
 import { db } from '@/lib/db.js';
-import { fmt, toInput } from '@/lib/format.js';
+import { fmt, minFromEvent, toInput } from '@/lib/format.js';
 import { ITINERARY_TYPES, VENDOR_PICKS, filterActive, filterQuery, forWho, itineraryItems, readFilter } from '@/lib/itinerary.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { eventFeatures } from '@/lib/features.js';
@@ -37,8 +37,8 @@ export default async function ItineraryTab({ params, searchParams }) {
     <Fields>
       <Field id={`${pre}-type`} label="Type"><select id={`${pre}-type`} name="type" defaultValue={i?.type || 'pickup'}>{TYPES.filter((t) => !hiddenType(t) || t === i?.type).map((t) => <option key={t}>{t}</option>)}</select></Field>
       <Field id={`${pre}-title`} label="Title"><input id={`${pre}-title`} name="title" required defaultValue={i?.title || ''} placeholder="Airport pickup, Jaipur T2" /></Field>
-      <Field id={`${pre}-start`} label="Starts"><input id={`${pre}-start`} name="starts_at" type="datetime-local" defaultValue={i ? toInput(i.starts_at) : ''} /></Field>
-      <Field id={`${pre}-end`} label="Ends"><input id={`${pre}-end`} name="ends_at" type="datetime-local" defaultValue={i ? toInput(i.ends_at) : ''} /></Field>
+      <Field id={`${pre}-start`} label="Starts"><input id={`${pre}-start`} name="starts_at" type="datetime-local" min={minFromEvent(e.starts_at, i ? toInput(i.starts_at) : '')} defaultValue={i ? toInput(i.starts_at) : ''} /></Field>
+      <Field id={`${pre}-end`} label="Ends"><input id={`${pre}-end`} name="ends_at" type="datetime-local" min={minFromEvent(e.starts_at, i ? toInput(i.ends_at) : '')} defaultValue={i ? toInput(i.ends_at) : ''} /></Field>
       <Field id={`${pre}-loc`} label="Where"><input id={`${pre}-loc`} name="location" defaultValue={i?.location || ''} /></Field>
       <Field id={`${pre}-notes`} label="Notes"><input id={`${pre}-notes`} name="notes" defaultValue={i?.notes || ''} /></Field>
       {!i ? (

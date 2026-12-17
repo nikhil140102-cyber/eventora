@@ -9,7 +9,7 @@ import { HERO_SIZE, SAMPLE_HEROES } from '@/lib/publicpage.js';
 import { inspectImage, MAX_HERO_BYTES } from '@/lib/herocover.js';
 import { BUILTIN, DEFAULT_ACCEPT, DEFAULT_BUTTON, SECTION, builtinOf, cleanKind, cleanOptions, cleanWidth, ensureFields, httpLink, newKey } from '@/lib/formfields.js';
 
-// The Public page tab: the hero picture and the registration form of an event. Needs the event.setup permission.
+// The public page of an event (hero picture and registration form), edited on the Details tab under "Public page". Needs the event.setup permission.
 
 async function eventOf(formData) {
   const id = str(formData, 'event_id');
@@ -19,7 +19,7 @@ async function eventOf(formData) {
   const user = await guard('event.setup', e.id);
   return { e, user };
 }
-const back = (e, params = {}, hash = '') => `${url(`/admin/events/${e.slug}/public`, params)}${hash}`;
+const back = (e, params = {}, hash = '') => `${url(`/admin/events/${e.slug}`, { ...params, open: 'public' })}${hash || '#public-page'}`;
 
 /* ---------- Hero picture ---------- */
 

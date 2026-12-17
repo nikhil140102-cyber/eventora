@@ -28,7 +28,7 @@ export async function POST(request, { params }) {
   const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
   const limiter = `sync:${slug}:${ip}`;
   if (await tooMany(limiter, 120, 60 * 1000)) return json({ ok: false, error: 'Too many requests.' }, 429);
-  const event = await db.one(`select * from events where slug = $1`, [slug]);
+  const event = await db.one(`select * from events where slug = $1 and deleted_at is null`, [slug]);
   // Same answer for "no such event" and "wrong key", so the endpoint reveals nothing about events.
   if (!event || !event.sync_key || !given || !same(given, event.sync_key)) {
     await recordFailure(limiter);

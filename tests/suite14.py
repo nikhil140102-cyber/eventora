@@ -37,7 +37,7 @@ import json
 
 # ---- delete confirmation (data-confirm on the destructive buttons; the pop-up itself is in the browser)
 ev=ad.get(D).text
-T('delete event button asks first', 'data-confirm="This permanently deletes the event' in ev, re.findall(r'data-confirm[^>]{0,80}',ev)[:2])
+T('delete event button asks first and says it goes to the Bin (patch 34)', 'data-confirm="The event moves to the Bin' in ev, re.findall(r'data-confirm[^>]{0,80}',ev)[:2])
 T('stage remove asks first', 'data-confirm="The stage and every task inside it are deleted."' in ad.get(D+'/plan').text)
 T('page carries the confirm + fold components', 'Show or hide the menu' in ev)
 

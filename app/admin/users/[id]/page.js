@@ -30,7 +30,7 @@ export default async function UserDetail({ params, searchParams }) {
   const [memberships, roles, events, regs, workClients] = await Promise.all([
     userRoles(id),
     db.rows('select * from roles order by name'),
-    db.rows('select id, title from events where ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [scope]),
+    db.rows('select id, title from events where deleted_at is null and ($1::uuid[] is null or client_id = any($1::uuid[])) order by starts_at nulls last', [scope]),
     db.rows(`select r.status, e.title, e.slug from registrations r join events e on e.id = r.event_id where r.user_id = $1 and ($2::uuid[] is null or e.client_id = any($2::uuid[])) order by r.created_at desc`, [id, scope]),
     db.rows(`select c.name from client_members cm join clients c on c.id = cm.client_id where cm.user_id = $1 and ($2::uuid[] is null or c.id = any($2::uuid[])) order by c.name`, [id, scope]),
   ]);

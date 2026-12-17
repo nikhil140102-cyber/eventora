@@ -21,7 +21,7 @@ export default async function VendorEvent({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const user = await requireUser();
-  const event = await db.one('select id, slug, title, status, starts_at, ends_at, venue, timezone, format, online_url from events where slug = $1', [slug]);
+  const event = await db.one('select id, slug, title, status, starts_at, ends_at, venue, timezone, format, online_url from events where slug = $1 and deleted_at is null', [slug]);
   if (!event) notFound();
   if (!(await can(user.id, 'vendor.view', event.id))) redirect('/forbidden');
   const features = await eventFeatures(event.id);

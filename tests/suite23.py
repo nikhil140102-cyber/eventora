@@ -7,7 +7,7 @@ def T(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1; print('FAIL',n,str(x)[:300])
-E='demo-summit-2027'; D=f'/admin/events/{E}'; PUB=D+'/public'
+E='demo-summit-2027'; D=f'/admin/events/{E}'; PUB=D+'?open=public'
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 rc=C(); rc.login('reception@eventora.test')
@@ -234,8 +234,8 @@ dup=[x for x in sa.forms(D) if x[1].get('title','').startswith('Copy of')]
 if dup:
     r=post_form(sa,D,dup[0],{'title':'Width Copy QA'}); N='/admin/events/width-copy-qa'
     T('the event is duplicated', 'width-copy-qa' in sa.loc(r), sa.loc(r))
-    T('the copy keeps the question widths', (field_by_label(sa,'Company',N+'/public') or [0,{}])[1].get('width')=='25' and (field_by_label(sa,'Phone',N+'/public') or [0,{}])[1].get('width')=='50')
-    nb=bld(N+'/public'); T('the copy keeps the acceptance box and the button words', 'checked' in (pick(sa,lambda f:'accept_text' in f[1],N+'/public') or [0,{}])[2] and TXT in html.unescape(nb) and 'value="Join the summit"' in nb, '')
+    T('the copy keeps the question widths', (field_by_label(sa,'Company',N+'?open=public') or [0,{}])[1].get('width')=='25' and (field_by_label(sa,'Phone',N+'?open=public') or [0,{}])[1].get('width')=='50')
+    nb=bld(N+'?open=public'); T('the copy keeps the acceptance box and the button words', 'checked' in (pick(sa,lambda f:'accept_text' in f[1],N+'?open=public') or [0,{}])[2] and TXT in html.unescape(nb) and 'value="Join the summit"' in nb, '')
 else: T('duplicate form found', False, 'no Copy of form')
 # switch the box off again: registering needs no tick and nothing is stored
 save_field(sa,'Company',width='50')

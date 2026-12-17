@@ -119,7 +119,7 @@ check('B29 open event cannot be deleted', 'Only a draft' in d.loc(d.post(E, ['ev
 d.post(E, ['guest_list_visibility', 'status'], {'status': 'draft', 'guest_list_visibility': 'names'})
 dels = [x for x in d.forms(E) if list(x[1].keys()) == ['event_id', 'tab']]
 r = d.s.post(B + E, files={dels[0][0]: (None, ''), **{k: (None, v) for k, v in dels[0][1].items()}}, allow_redirects=False)
-check('B30 draft event with no registrations deleted', 'was deleted' in d.loc(r), d.loc(r))
+check('B30 draft event with no registrations is moved to the Bin (patch 34)', 'moved to the Bin' in d.loc(r), d.loc(r))
 check('B31 deleted event 404', d.get(E).status_code == 404)
 
 # ---------- C. users and roles (owner) ----------

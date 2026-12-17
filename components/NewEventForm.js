@@ -2,6 +2,7 @@
 
 import EventTypeSetup from '@/components/EventTypeSetup.js';
 import FormatPicker from '@/components/FormatPicker.js';
+import StartEndFields from '@/components/StartEndFields.js';
 
 // The "New event" form. Every new event starts from the standard plan; use "Duplicate this event" on the Details tab to copy an existing one.
 export default function NewEventForm({ action, kinds, formats, features, clients = [] }) {
@@ -20,8 +21,7 @@ export default function NewEventForm({ action, kinds, formats, features, clients
                 </select></div>
             ) : clients.length === 1 ? <input type="hidden" name="client_id" value={clients[0].id} /> : null}
             <div><label htmlFor="title">Title</label><input id="title" name="title" required /></div>
-            <div><label htmlFor="starts_at">Starts (IST)</label><input id="starts_at" name="starts_at" type="datetime-local" /></div>
-            <div><label htmlFor="ends_at">Ends (IST, optional)</label><input id="ends_at" name="ends_at" type="datetime-local" /></div>
+            <StartEndFields startsLabel="Starts (IST)" endsLabel="Ends (IST, optional)" />
           </>}
           after={<>
             <FormatPicker formats={formats} defaultFormat={s.format || 'offline'} />

@@ -94,7 +94,7 @@ T('sample events present', all(x in pg for x in ['Product Launch Webinar','Annua
 sw=ad.get('/admin/events/sharma-wedding-celebration').text
 T('sample Other type shows its description', 'Wedding' in sw)
 r=mk('Eps', template_id='not-a-uuid'); T('bad template id still refused', 'error' in loc(r), loc(r))
-r=mk('Delta Summit', starts_at='2028-02-10T10:00', format='hybrid', venue='Mumbai Centre', online_url='https://meet.example.com/d', kind='mice')
+r=mk('Delta Summit', starts_at='2028-02-10T10:00', ends_at='2028-02-10T18:00', format='hybrid', venue='Mumbai Centre', online_url='https://meet.example.com/d', kind='mice')
 T('plain event still created', '/admin/events/delta-summit/setup' in loc(r), loc(r))
 
 print(f'PASSED {P} FAILED {F}')

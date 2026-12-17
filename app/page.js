@@ -77,7 +77,7 @@ export default async function Home({ searchParams }) {
     const events = await db.rows(
       `select e.slug, e.title, e.description, e.venue, e.format, e.starts_at, e.ends_at, e.timezone, e.cover_url, e.kind, e.kind_other, e.capacity,
               (select count(*)::int from registrations r where r.event_id = e.id and r.status not in ('cancelled','rejected')) as taken
-         from events e where e.status = 'open' order by e.starts_at nulls last, e.title`
+         from events e where e.status = 'open' and e.deleted_at is null order by e.starts_at nulls last, e.title`
     );
     // The format filter only shows when the events differ in how they are held.
     const kinds = new Set(events.map((e) => formatOf(e.format)));

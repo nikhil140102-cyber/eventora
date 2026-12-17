@@ -17,7 +17,7 @@ export default async function StaffEvent({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
   const user = await requireUser();
-  const event = await db.one('select * from events where slug = $1', [slug]);
+  const event = await db.one('select * from events where slug = $1 and deleted_at is null', [slug]);
   if (!event) notFound();
   if (!(await can(user.id, 'dashboard.view', event.id))) redirect('/forbidden');
 

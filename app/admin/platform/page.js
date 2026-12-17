@@ -19,7 +19,7 @@ export default async function PlatformPage({ searchParams }) {
   const sp = await searchParams;
   await guard('platform.manage');
   await purgeExpiredDocuments();
-  const events = await db.rows('select id, title from events order by starts_at nulls last');
+  const events = await db.rows('select id, title from events where deleted_at is null order by starts_at nulls last');
   const [settings, org, top, counts, mailCounts, audits, conn, mail, mailForm] = await Promise.all([
     getSettings(),
     db.one('select id, name from organizations order by created_at limit 1'),
@@ -31,7 +31,7 @@ export default async function PlatformPage({ searchParams }) {
     db.one(
       `select (select count(*)::int from users) as users,
               (select count(*)::int from users where status = 'active') as active,
-              (select count(*)::int from events) as events,
+              (select count(*)::int from events where deleted_at is null) as events,
               (select count(*)::int from registrations) as registrations,
               (select count(*)::int from guest_documents) as documents,
               (select count(*)::int from guest_documents where delete_after < now() + interval '7 days') as docs_soon`

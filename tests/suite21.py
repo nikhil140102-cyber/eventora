@@ -6,7 +6,7 @@ def T(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1; print('FAIL',n,str(x)[:300])
-E='demo-summit-2027'; D=f'/admin/events/{E}'; PUB=D+'/public'
+E='demo-summit-2027'; D=f'/admin/events/{E}'; PUB=D+'?open=public'
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 rc=C(); rc.login('reception@eventora.test')
@@ -61,7 +61,7 @@ def reset_form(c):
 # ---------------- 1. the Public page tab: who can open it
 r=sa.get(PUB); t=r.text.replace('<!-- -->','')
 T('super admin opens the Public page tab', r.status_code==200 and 'Hero image' in t and 'Registration form' in t and 'Sample pictures' in t, r.status_code)
-T('tab sits in the event tab strip after Setup', re.search(r'>Setup<.*?>Public page<',sa.get(D).text,re.S) is not None)
+T('Public page is no longer a tab: Details has a switch for it (patch 34)', 'role="switch"' in sa.get(D).text and not re.search(r'class="tab[^"]*"[^>]*>Public page<',sa.get(D).text))
 T('admin opens the Public page tab', ad.get(PUB).status_code==200)
 T('size guide names the best size', '1920 × 800' in t and '1200 × 500' in t and 'JPG, PNG or WebP' in t and '3 MB' in t)
 T('three sample pictures are offered', len(re.findall(r'>Use this picture<|>Using this<',t))==3)
@@ -139,14 +139,14 @@ for s in re.findall(r'href="/admin/events/([a-z0-9-]+)"',sa.get('/admin/events')
     if 'form-copy' in s: slug2=s; break
 T('copy has a slug', slug2 is not None)
 if slug2:
-    pp=sa.get(f'/admin/events/{slug2}/public').text
+    pp=sa.get(f'/admin/events/{slug2}?open=public').text
     T('copy keeps the added question', 'Dup marker question' in pp)
     T('copy keeps the hero picture', sa.get(f'/e/{slug2}/cover').status_code==200 and 'Remove the picture' in pp)
 def del_q(c,label):
     fid=field_by_label(c,label)[1]['id']
     return post_form(c,PUB,pick(c,lambda f:f[1].get('id')==fid and 'Remove this question' in f[2]))
 r=del_q(sa,'Dup marker question'); T('original: question removed', field_by_label(sa,'Dup marker question') is None, sa.loc(r))
-if slug2: T('copy keeps its own question after the original changed', 'Dup marker question' in sa.get(f'/admin/events/{slug2}/public').text)
+if slug2: T('copy keeps its own question after the original changed', 'Dup marker question' in sa.get(f'/admin/events/{slug2}?open=public').text)
 
 # ---------------- 6. the registration form builder
 reset_form(sa)
@@ -265,7 +265,7 @@ T('another event keeps its own form', slug2 is None or 'T-shirt' not in sa.get(f
 
 # the food questions follow the Meals module
 if slug2:
-    D2=f'/admin/events/{slug2}'; P2=D2+'/public'
+    D2=f'/admin/events/{slug2}'; P2=D2+'?open=public'
     def setup2(meals):
         f=pick(sa,lambda f:'name="f_meals"' in f[2],D2+'/setup')
         if not f: return None

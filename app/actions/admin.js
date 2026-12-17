@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { db } from '@/lib/db.js';
 import { guard, str, url } from '@/lib/guard.js';
 import { fromInput, isEmail, isUuid, slugify } from '@/lib/format.js';
+import { copyVenues, saveVenues } from '@/lib/venues.js';
+import { BIN_DAYS } from '@/lib/bin.js';
 import { getOrg, can, canUseClient, clientFilter, isPlatformUser, seesAllClients } from '@/lib/permissions.js';
 import { addClientMember, canManageUser, onlyClientOf } from '@/lib/clients.js';
 import { sendAcceptance, sendGuestLogin, sendRejection } from '@/lib/approval.js';
@@ -118,6 +120,7 @@ export async function createEvent(formData) {
       endsAt = new Date(Math.max(last.getTime() - IST, start.getTime() + 3600e3)).toISOString();
     }
   }
+  if (startsAt && endsAt && new Date(endsAt) < new Date(startsAt)) redirect(url('/admin/events', { error: 'The event cannot end before it starts. Please check the end date.' }));
   // The modules ticked on the form (the recommended ones start ticked); with none sent, use the recommended set for the type.
   const sent = formData.get('modules_sent') === '1';
   const chosen = sent ? FEATURE_KEYS.filter((k) => formData.get(`f_${k}`) === 'on') : presetFor(kind);
@@ -127,6 +130,7 @@ export async function createEvent(formData) {
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,true,$14) returning id`,
       [org.id, slug, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, optNum(str(formData, 'capacity')), kind, kindOther, String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000), clientId]
     );
+    await saveVenues(t, row.id, where.venues);
     if (template) await applyTemplate(t, row.id, { ...template, features: template.features }, startsAt);
     else {
       await seedStandardPlan(t, row.id);
@@ -157,6 +161,7 @@ export async function duplicateEvent(formData) {
       [src.id, slug, title]
     );
     await t.query('insert into event_features (event_id, feature_key, enabled) select $2, feature_key, enabled from event_features where event_id = $1', [src.id, row.id]);
+    await copyVenues(t, src.id, row.id);
     // The registration form and the hero picture come along (an uploaded picture is copied, so the new event does not depend on this one).
     await t.query(
       `insert into event_form_fields (event_id, field_key, builtin, label, kind, options, help, required, enabled, width, position)
@@ -219,29 +224,49 @@ export async function updateEvent(formData) {
   }
   const where = formatFields(formData);
   if (where.error) redirect(back(e, formData, { error: where.error }));
-  // The hero picture is changed in the Public page tab, not here.
-  await db.query(
-    `update events set title=$2, description=$3, venue=$4, format=$5, online_url=$6, starts_at=$7, ends_at=$8, status=$9, guest_list_visibility=$10, capacity=$11, agenda=$12 where id=$1`,
-    [e.id, title, str(formData, 'description'), where.venue, where.format, where.online_url, fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, visibility, optNum(str(formData, 'capacity')), String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000)]
-  );
+  const startsAt = fromInput(str(formData, 'starts_at'));
+  const endsAt = fromInput(str(formData, 'ends_at'));
+  if (startsAt && endsAt && new Date(endsAt) < new Date(startsAt)) redirect(back(e, formData, { error: 'The event cannot end before it starts. Please check the end date.' }));
+  // The hero picture is changed on the Details tab, under "Public page".
+  await db.tx(async (t) => {
+    await saveVenues(t, e.id, where.venues);
+    await t.query(
+      `update events set title=$2, description=$3, venue=$4, format=$5, online_url=$6, starts_at=$7, ends_at=$8, status=$9, guest_list_visibility=$10, capacity=$11, agenda=$12 where id=$1`,
+      [e.id, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, status, visibility, optNum(str(formData, 'capacity')), String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000)]
+    );
+  });
   await extendGuestAccess(await db.one('select id, starts_at, ends_at from events where id = $1', [e.id]));
   await audit(db, user.id, 'event.updated', 'event', e.id, { status, visibility, format: where.format });
   redirect(back(e, formData, { notice: 'Event saved.' }));
 }
 
+// "Delete event" moves the event to the Bin. It disappears for the team and for guests, and can be restored for BIN_DAYS days (see lib/bin.js).
 export async function deleteEvent(formData) {
   const e = await eventById(str(formData, 'event_id'));
   const user = await guard('event.edit', e.id);
-  const row = await db.one(
-    `select e.status, (select count(*) from registrations r where r.event_id = e.id)::int as regs from events e where e.id = $1`,
-    [e.id]
-  );
-  if (row.status !== 'draft' || row.regs > 0) {
-    redirect(back(e, formData, { error: 'Only a draft event with no registrations can be deleted. Archive it instead.' }));
-  }
-  await db.query('delete from events where id = $1', [e.id]);
-  await audit(db, user.id, 'event.deleted', 'event', e.id, { slug: e.slug });
-  redirect(url('/admin/events', { notice: `${e.title} was deleted.` }));
+  await db.query('update events set deleted_at = now() where id = $1 and deleted_at is null', [e.id]);
+  await audit(db, user.id, 'event.deleted', 'event', e.id, { slug: e.slug, title: e.title, to: 'bin' });
+  redirect(url('/admin/events', { notice: `${e.title} was moved to the Bin. You can restore it from the Bin for ${BIN_DAYS} days.` }));
+}
+
+// Puts an event from the Bin back, as it was.
+export async function restoreEvent(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const user = await guard('event.edit', e.id);
+  const row = await db.one('update events set deleted_at = null where id = $1 and deleted_at is not null returning id', [e.id]);
+  if (!row) redirect(url('/admin/events', { status: 'bin', error: 'That event is not in the Bin.' }));
+  await audit(db, user.id, 'event.restored', 'event', e.id, { slug: e.slug, title: e.title });
+  redirect(url('/admin/events', { notice: `${e.title} was restored.` }));
+}
+
+// Removes an event that is in the Bin for good, now, instead of waiting for the 30 days to pass. It cannot be undone.
+export async function deleteEventForever(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const user = await guard('event.edit', e.id);
+  const row = await db.one('delete from events where id = $1 and deleted_at is not null returning id', [e.id]);
+  if (!row) redirect(url('/admin/events', { status: 'bin', error: 'Only an event in the Bin can be removed for good.' }));
+  await audit(db, user.id, 'event.purged', 'event', e.id, { slug: e.slug, title: e.title, reason: 'removed from the Bin by hand' });
+  redirect(url('/admin/events', { status: 'bin', notice: `${e.title} was removed for good.` }));
 }
 
 /* ---------- Contacts ---------- */

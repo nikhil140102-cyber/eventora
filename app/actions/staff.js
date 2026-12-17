@@ -76,7 +76,7 @@ async function idDocsFor(user, event, g) {
 const shape = (docs, view) => docs.map((d) => ({ id: d.id, label: docLabel(d), mime: d.mime, view, hasName: view === 'desk' && !!d.hasName }));
 
 export async function scanArrival(slug, code) {
-  const event = await db.one('select id from events where slug = $1', [String(slug || '')]);
+  const event = await db.one('select id from events where slug = $1 and deleted_at is null', [String(slug || '')]);
   if (!event) return { ok: false, kind: 'invalid', message: 'Event not found.' };
   const user = await guard('reception.desk', event.id);
   const id = readPass(code);
@@ -113,7 +113,7 @@ export async function scanArrival(slug, code) {
 //   decision "matched"  -> the guest is checked in and the audit log records who matched the face.
 //   decision "mismatch" -> the guest is NOT checked in and the audit log records the report, so the event team can follow up.
 export async function confirmArrival(slug, guestId, decision) {
-  const event = await db.one('select id from events where slug = $1', [String(slug || '')]);
+  const event = await db.one('select id from events where slug = $1 and deleted_at is null', [String(slug || '')]);
   if (!event) return { ok: false, kind: 'invalid', message: 'Event not found.' };
   const user = await guard('reception.desk', event.id);
   if (!(await can(user.id, 'reception.id_check', event.id))) return { ok: false, kind: 'invalid', message: 'You are not allowed to confirm ID matches.' };

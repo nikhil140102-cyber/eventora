@@ -12,7 +12,6 @@ import { FEATURES, eventFeatures } from '@/lib/features.js';
 const TABS = [
   ['', 'Details', null, null],
   ['setup', 'Setup', null, 'event.setup'],
-  ['public', 'Public page', null, 'event.setup'],
   ['plan', 'Plan', 'plan', 'plan.manage'],
   ['checklist', 'Checklist', 'checklist', 'plan.manage'],
   ['registrations', 'Registrations', null, 'registration.view'],
@@ -56,7 +55,7 @@ export function Hid({ eventId, tab = '', id, extra = {} }) {
 // Loads the event for an admin page and checks access. Call it first, then query the tab's data.
 export async function loadAdminEvent(slug, need) {
   const user = await requireUser();
-  const event = await db.one('select * from events where slug = $1', [slug]);
+  const event = await db.one('select * from events where slug = $1 and deleted_at is null', [slug]);
   if (!event) notFound();
   if (!(await can(user.id, 'event.edit', event.id))) redirect('/forbidden');
   if (need && !(await can(user.id, need, event.id))) redirect('/forbidden');

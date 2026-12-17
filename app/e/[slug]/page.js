@@ -8,6 +8,7 @@ import RegFields, { AcceptBox } from '@/components/RegFields.js';
 import { loadFields, loadFormSettings } from '@/lib/formfields.js';
 import { eventFeatures } from '@/lib/features.js';
 import { db } from '@/lib/db.js';
+import { venuesOf } from '@/lib/venues.js';
 import { formatOf, whereText } from '@/lib/format.js';
 import { calendarLink, countdown, coverAbs, coverOf, dateText, formatBadge, kindLabel, mapsLink, paletteFor, parseAgenda, seatInfo } from '@/lib/publicpage.js';
 
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  const e = await db.one(`select title, description, cover_url from events where slug = $1 and status in ('open','closed')`, [slug]);
+  const e = await db.one(`select title, description, cover_url from events where slug = $1 and status in ('open','closed') and deleted_at is null`, [slug]);
   if (!e) return {};
   const cover = coverAbs(e);
   return {
@@ -59,7 +60,7 @@ const initials = (n) => String(n ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
 export default async function EventPage({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const event = await db.one(`select * from events where slug = $1 and status in ('open','closed')`, [slug]);
+  const event = await db.one(`select * from events where slug = $1 and status in ('open','closed') and deleted_at is null`, [slug]);
   if (!event) notFound();
   const contacts = await db.rows('select * from event_contacts where event_id = $1 and group_id is null and not is_escalation order by position', [event.id]);
   const taken = await db.one(`select count(*)::int as n from registrations where event_id = $1 and status not in ('cancelled','rejected')`, [event.id]);
@@ -77,7 +78,9 @@ export default async function EventPage({ params, searchParams }) {
   const soon = countdown(event);
   const agenda = parseAgenda(event.agenda);
   const calendar = calendarLink(event, fmtKey === 'online' ? 'Online' : venue);
-  const map = fmtKey === 'online' ? '' : mapsLink(venue);
+  // One or more venues. With one, the key-facts strip links to its map; with several, each venue in the Venue section has its own map link.
+  const venueList = fmtKey === 'online' ? [] : await venuesOf(db, event);
+  const map = venueList.length === 1 ? mapsLink(venueList[0]) : '';
   const tagline = String(event.description ?? '').split(/\n/)[0].slice(0, 170);
 
   return (
@@ -144,14 +147,17 @@ export default async function EventPage({ params, searchParams }) {
               </section>
             ) : null}
 
-            {fmtKey !== 'online' && venue ? (
+            {venueList.length ? (
               <section className="ev-sec">
-                <h2>Venue</h2>
-                <div className="ev-venue">
-                  <div className="ev-pin"><Icon name="where" /></div>
-                  <div><b>{venue}</b><span className="muted small">{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register.' : 'Directions are one tap away on your phone.'}</span></div>
-                  <a className="btn secondary small" href={map} target="_blank" rel="noopener noreferrer">Open in Maps</a>
-                </div>
+                <h2>{venueList.length > 1 ? 'Venues' : 'Venue'}</h2>
+                {venueList.map((v) => (
+                  <div className="ev-venue" key={v} style={venueList.length > 1 ? { marginBottom: 10 } : undefined}>
+                    <div className="ev-pin"><Icon name="where" /></div>
+                    <div><b>{v}</b>{venueList.length === 1 ? <span className="muted small">{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register.' : 'Directions are one tap away on your phone.'}</span> : null}</div>
+                    <a className="btn secondary small" href={mapsLink(v)} target="_blank" rel="noopener noreferrer">Open in Maps</a>
+                  </div>
+                ))}
+                {venueList.length > 1 ? <p className="muted small" style={{ margin: '4px 0 0' }}>{fmtKey === 'hybrid' ? 'You can also join online. The link is sent after you register. ' : ''}Directions are one tap away on your phone.</p> : null}
               </section>
             ) : null}
 

@@ -1,13 +1,22 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
-// "How will it be held?" with the fields that go with the answer: a venue for in-person and hybrid events,
+const MAX_VENUES = 10;
+
+// "How will it be held?" with the fields that go with the answer: one or more venues for in-person and hybrid events,
 // an online link for online and hybrid events. Renders three form cells, so put it inside a .form-grid.
-export default function FormatPicker({ formats, defaultFormat = 'offline', defaultVenue = '', defaultLink = '', id = 'format' }) {
+// "defaultVenues" is the list of venues; "defaultVenue" (one text) is still accepted for a single venue.
+export default function FormatPicker({ formats, defaultFormat = 'offline', defaultVenue = '', defaultVenues = null, defaultLink = '', id = 'format' }) {
   const [format, setFormat] = useState(defaultFormat);
+  const next = useRef(0);
+  const start = Array.isArray(defaultVenues) && defaultVenues.length ? defaultVenues : [defaultVenue || ''];
+  const [rows, setRows] = useState(() => start.map((v) => ({ k: next.current++, v })));
   const showVenue = format !== 'online';
   const showLink = format !== 'offline';
+  const setValue = (k, v) => setRows((r) => r.map((x) => (x.k === k ? { ...x, v } : x)));
+  const add = () => setRows((r) => (r.length >= MAX_VENUES ? r : [...r, { k: next.current++, v: '' }]));
+  const remove = (k) => setRows((r) => (r.length > 1 ? r.filter((x) => x.k !== k) : [{ k, v: '' }]));
   return (
     <>
       <div>
@@ -17,8 +26,18 @@ export default function FormatPicker({ formats, defaultFormat = 'offline', defau
         </select>
       </div>
       {showVenue ? (
-        <div><label htmlFor={`${id}_venue`}>Venue</label><input id={`${id}_venue`} name="venue" defaultValue={defaultVenue} /></div>
-      ) : <input type="hidden" name="venue" value={defaultVenue} />}
+        <div className="venue-box">
+          <label htmlFor={`${id}_venue`}>{rows.length > 1 ? 'Venues' : 'Venue'}</label>
+          {rows.map((r, i) => (
+            <div className="venue-row" key={r.k}>
+              <input id={i === 0 ? `${id}_venue` : undefined} name="venue" value={r.v} onChange={(e) => setValue(r.k, e.target.value)}
+                aria-label={`Venue ${i + 1}`} placeholder={i === 0 ? 'Name of the place' : 'Another venue'} />
+              {rows.length > 1 ? <button type="button" className="secondary small ib" title="Remove this venue" aria-label={`Remove venue ${i + 1}`} onClick={() => remove(r.k)}>✕</button> : null}
+            </div>
+          ))}
+          {rows.length < MAX_VENUES ? <button type="button" className="secondary small venue-add" onClick={add}>+ Add another venue</button> : null}
+        </div>
+      ) : rows.filter((r) => r.v.trim()).map((r) => <input key={r.k} type="hidden" name="venue" value={r.v} />)}
       {showLink ? (
         <div>
           <label htmlFor={`${id}_link`}>Online link (optional)</label>

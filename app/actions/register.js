@@ -14,7 +14,7 @@ export async function registerForEvent(formData) {
   const back = `/e/${slug}`;
   const email = str(formData, 'email').toLowerCase();
 
-  const event = await db.one(`select * from events where slug = $1 and status = 'open'`, [slug]);
+  const event = await db.one(`select * from events where slug = $1 and status = 'open' and deleted_at is null`, [slug]);
   if (!event) redirect(url(back, { error: 'Registration for this event is closed.' }));
   if ((await getSetting('public_registration_enabled')) !== '1') redirect(url(back, { error: 'Registration is paused for now. Please contact the organiser.' }));
   if (!isEmail(email)) redirect(url(back, { error: 'Please enter a valid email address.' }));

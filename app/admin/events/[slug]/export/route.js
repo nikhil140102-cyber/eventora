@@ -11,7 +11,7 @@ export async function GET(_req, { params }) {
   const { slug } = await params;
   const user = await getCurrentUser();
   if (!user || user.must_change_password) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  const event = await db.one('select id, slug from events where slug = $1', [slug]);
+  const event = await db.one('select id, slug from events where slug = $1 and deleted_at is null', [slug]);
   if (!event || !(await can(user.id, 'registration.export', event.id))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const rows = await db.rows(

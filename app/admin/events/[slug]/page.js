@@ -1,13 +1,17 @@
 import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
-import { Progress, Stat } from '@/components/ui.js';
+import { Stat } from '@/components/ui.js';
 import { deleteEvent, duplicateEvent, updateEvent } from '@/app/actions/admin.js';
 import { moveEventToClient } from '@/app/actions/clients.js';
 import { isPlatformUser } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { can } from '@/lib/permissions.js';
 import { toInput, FORMATS } from '@/lib/format.js';
+import { eventFeatures } from '@/lib/features.js';
 import FormatPicker from '@/components/FormatPicker.js';
+import StartEndFields from '@/components/StartEndFields.js';
+import PublicPageEditor from '@/components/PublicPageEditor.js';
+import { venuesOf } from '@/lib/venues.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +24,12 @@ export default async function EventDetails({ params, searchParams }) {
   const clients = platform ? await db.rows(`select id, name, status from clients order by is_default desc, name`) : [];
   const owner = platform ? clients.find((c) => c.id === e.client_id) : null;
   const s = await db.one('select * from v_event_dashboard where event_id = $1', [e.id]);
+  const features = await eventFeatures(e.id);
+  const venues = await venuesOf(db, e);
+  // The public page editor (hero picture and registration form) opens under Details and Agenda when its switch is on.
+  const canPublic = await can(user.id, 'event.setup', e.id);
+  const publicOpen = canPublic && sp.open === 'public';
+  const base = `/admin/events/${e.slug}`;
   const awaiting = (await db.one(`select count(*)::int as n from registrations where event_id = $1 and status = 'pending'`, [e.id])).n;
   return (
     <EventFrame event={e} sp={sp}>
@@ -28,10 +38,10 @@ export default async function EventDetails({ params, searchParams }) {
         <Stat value={s.confirmed} label="Confirmed" />
         <Stat value={s.attended} label="Checked in" />
         <Stat value={(s.waitlisted || 0) + (awaiting || 0)} label="Pending review" tone={(s.waitlisted || 0) + (awaiting || 0) ? 'amber' : undefined} note={(s.waitlisted || 0) + (awaiting || 0) ? 'Confirm or reject' : null} />
-        <Stat value={s.votes} label="Poll votes" note={s.open_polls ? `${s.open_polls} live` : null} />
-        <Stat value={s.feedback_responses} label="Feedback replies" />
+        {/* A module that is switched off in Setup has no tile here either. */}
+        {features.has('polls') ? <Stat value={s.votes} label="Poll votes" note={s.open_polls ? `${s.open_polls} live` : null} /> : null}
+        {features.has('feedback') ? <Stat value={s.feedback_responses} label="Feedback replies" /> : null}
       </div>
-      {e.capacity ? <div className="card"><div className="row between"><b>Capacity</b><span className="muted small">{s.registrations} of {e.capacity}</span></div><div style={{ marginTop: 10 }}><Progress value={s.registrations} max={e.capacity} /></div></div> : null}
 
       <form action={updateEvent} className="card">
         <h2>Event details</h2>
@@ -39,14 +49,13 @@ export default async function EventDetails({ params, searchParams }) {
         <Hid eventId={e.id} />
         <div className="form-grid">
           <div className="span-2"><label htmlFor="title">Title</label><input id="title" name="title" defaultValue={e.title} required /></div>
-          <div><label htmlFor="starts_at">Starts</label><input id="starts_at" name="starts_at" type="datetime-local" defaultValue={toInput(e.starts_at)} /></div>
-          <div><label htmlFor="ends_at">Ends</label><input id="ends_at" name="ends_at" type="datetime-local" defaultValue={toInput(e.ends_at)} /></div>
+          <StartEndFields defaultStarts={toInput(e.starts_at)} defaultEnds={toInput(e.ends_at)} />
           <div><label htmlFor="status">Status</label>
             <select id="status" name="status" defaultValue={e.status}><option value="draft">Draft (hidden)</option><option value="open">Open for registration</option><option value="closed">Closed</option><option value="archived">Archived</option></select></div>
           <div><label htmlFor="vis">Guest list shown to attendees</label>
             <select id="vis" name="guest_list_visibility" defaultValue={e.guest_list_visibility}><option value="hidden">Hidden</option><option value="names">Names only</option><option value="names_company">Names and companies</option></select></div>
           <div><label htmlFor="capacity">Capacity (seats)</label><input id="capacity" name="capacity" type="number" min="0" defaultValue={e.capacity ?? ''} placeholder="No limit" /></div>
-          <FormatPicker formats={FORMATS} defaultFormat={e.format} defaultVenue={e.venue} defaultLink={e.online_url} />
+          <FormatPicker formats={FORMATS} defaultFormat={e.format} defaultVenues={venues} defaultLink={e.online_url} />
         </div>
         <div className="split-2">
           <div><label htmlFor="description">Description</label><textarea id="description" name="description" rows={5} defaultValue={e.description} /></div>
@@ -54,9 +63,24 @@ export default async function EventDetails({ params, searchParams }) {
             <textarea id="agenda" name="agenda" rows={5} defaultValue={e.agenda} placeholder={'One line per session, for example:\n10:00  Registration and coffee\n10:45  Opening keynote (Dr. Leela Menon)\n12:45  Lunch and networking'} />
             <p className="muted small" style={{ margin: '4px 0 0' }}>Guests see this on the event page and in their portal, line by line.</p></div>
         </div>
-        <p className="muted small" style={{ margin: '4px 0 12px' }}>The picture at the top of the public page and the registration form are in the <Link href={`/admin/events/${e.slug}/public`}>Public page</Link> tab.</p>
         <button>Save event</button>
       </form>
+
+      {canPublic ? (
+        <section className="card pp-toggle-card" id="public-page">
+          <div className="pp-toggle-head">
+            <div>
+              <h2>Public page</h2>
+              <p className="muted small">The hero picture at the top of the event page and the registration form guests fill in. Switch it on to edit them here.</p>
+            </div>
+            <Link className={`pp-switch${publicOpen ? ' on' : ''}`} role="switch" aria-checked={publicOpen} aria-label="Edit the public page here"
+              href={publicOpen ? `${base}#public-page` : `${base}?open=public#public-page`} scroll={false} prefetch={false}>
+              <i /><span>{publicOpen ? 'On' : 'Off'}</span>
+            </Link>
+          </div>
+          {publicOpen ? <PublicPageEditor event={e} /> : null}
+        </section>
+      ) : null}
 
       {platform ? (
       <form action={moveEventToClient} className="card">
@@ -88,8 +112,8 @@ export default async function EventDetails({ params, searchParams }) {
 
       <div className="card folded">
         <h2>Delete this event</h2>
-        <p className="muted small">Only a draft event with no registrations can be deleted. For anything else, set the status to Archived.</p>
-        <form action={deleteEvent}><Hid eventId={e.id} /><button className="danger small" style={{ marginTop: 0 }} data-confirm="This permanently deletes the event with its plan, guests, itinerary, budget and everything else attached to it. This cannot be undone." data-confirm-title={`Delete "${e.title}"?`}>Delete event</button></form>
+        <p className="muted small">The event moves to the Bin, and guests and the team stop seeing it. You can restore it from the Bin on the Events page for 30 days; after that it is removed for good.</p>
+        <form action={deleteEvent}><Hid eventId={e.id} /><button className="danger small" style={{ marginTop: 0 }} data-confirm="The event moves to the Bin, and nobody sees it any more. You can restore it from the Bin on the Events page for 30 days, with its plan, guests, itinerary and budget. After 30 days it is removed for good." data-confirm-label="Move to Bin" data-confirm-title={`Delete "${e.title}"?`}>Delete event</button></form>
       </div>
       </div>
     </EventFrame>

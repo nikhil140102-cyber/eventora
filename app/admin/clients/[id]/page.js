@@ -28,13 +28,13 @@ export default async function ClientDetail({ params, searchParams }) {
     ),
     db.rows(
       `select e.id, e.slug, e.title, e.status, e.starts_at, (select count(*)::int from registrations r where r.event_id = e.id) as registrations
-         from events e where e.client_id = $1 order by e.starts_at nulls last`,
+         from events e where e.client_id = $1 and e.deleted_at is null order by e.starts_at nulls last`,
       [id]
     ),
     db.rows(
       `select e.id, e.title, e.status, e.starts_at, c.name as client_name
          from events e join clients c on c.id = e.client_id
-        where e.client_id <> $1 order by c.is_default desc, c.name, e.starts_at nulls last, e.title`,
+        where e.client_id <> $1 and e.deleted_at is null order by c.is_default desc, c.name, e.starts_at nulls last, e.title`,
       [id]
     ),
     db.rows(

@@ -15,8 +15,8 @@ export default async function VendorHome() {
   const scope = await eventScope(user.id, 'vendor.view');
   if (scope !== 'all' && scope.length === 0) redirect('/forbidden');
   const events = scope === 'all'
-    ? await db.rows('select id, slug, title, status, starts_at, venue from events order by starts_at nulls last')
-    : await db.rows('select id, slug, title, status, starts_at, venue from events where id = any($1::uuid[]) order by starts_at nulls last', [scope]);
+    ? await db.rows('select id, slug, title, status, starts_at, venue from events where deleted_at is null order by starts_at nulls last')
+    : await db.rows('select id, slug, title, status, starts_at, venue from events where deleted_at is null and id = any($1::uuid[]) order by starts_at nulls last', [scope]);
   return (
     <Dash active="vendor">
       <PageHead title="Your events" sub={`Hello ${user.full_name || user.email}. Open an event to see the cab and hotel lists and to send your quote.`} />

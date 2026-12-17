@@ -24,8 +24,8 @@ export default async function PhotographerPage({ searchParams }) {
   const scope = await eventScope(user.id, 'photo.upload');
   // Only events that have the Pictures and videos module switched on (event > Setup > Modules) are offered, for uploading and for filtering.
   const assigned = scope === 'all'
-    ? await db.rows('select id, slug, title, timezone from events order by starts_at desc nulls last')
-    : await db.rows('select id, slug, title, timezone from events where id = any($1::uuid[]) order by starts_at desc nulls last', [scope]);
+    ? await db.rows('select id, slug, title, timezone from events where deleted_at is null order by starts_at desc nulls last')
+    : await db.rows('select id, slug, title, timezone from events where deleted_at is null and id = any($1::uuid[]) order by starts_at desc nulls last', [scope]);
   const moduleOn = new Set((await db.rows(`select event_id from event_features where feature_key = 'media' and enabled and event_id = any($1::uuid[])`, [assigned.map((x) => x.id)])).map((r) => r.event_id));
   const events = assigned.filter((x) => moduleOn.has(x.id));
   const canSetup = await orgWide(user.id, 'event.edit');

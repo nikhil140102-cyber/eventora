@@ -50,17 +50,17 @@ export default async function AdminHome({ searchParams }) {
   const scope = await clientFilter(user.id);
   const events = await db.rows(
     `select d.*, p.stages, p.tasks, p.done_tasks from v_event_dashboard d join v_event_plan p on p.event_id = d.event_id join events ev on ev.id = d.event_id
-      where ($1::uuid[] is null or ev.client_id = any($1::uuid[])) order by d.starts_at nulls last`,
+      where ev.deleted_at is null and ($1::uuid[] is null or ev.client_id = any($1::uuid[])) order by d.starts_at nulls last`,
     [scope]
   );
   const total = (k) => events.reduce((n, e) => n + (e[k] || 0), 0);
   const fb = await db.one(
     `select round(avg(s.avg_rating)::numeric, 1) as avg, coalesce(sum(s.answers),0)::int as n from v_feedback_summary s join events ev on ev.id = s.event_id
-      where s.kind = 'rating' and s.answers > 0 and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
+      where ev.deleted_at is null and s.kind = 'rating' and s.answers > 0 and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
     [scope]
   );
   const missingEmail = (await db.one(
-    `select count(*)::int as n from guests g join events ev on ev.id = g.event_id where g.email = '' and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
+    `select count(*)::int as n from guests g join events ev on ev.id = g.event_id where ev.deleted_at is null and g.email = '' and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))`,
     [scope]
   )).n;
 
@@ -68,7 +68,7 @@ export default async function AdminHome({ searchParams }) {
   const daily = await db.rows(
     `select d::date as day, coalesce(sum(v.n),0)::int as n
        from generate_series((now() at time zone 'Asia/Kolkata')::date - 13, (now() at time zone 'Asia/Kolkata')::date, interval '1 day') d
-       left join (select vd.day, vd.n from v_registrations_daily vd join events ev on ev.id = vd.event_id where ($1::uuid[] is null or ev.client_id = any($1::uuid[]))) v on v.day = d::date group by d order by d`,
+       left join (select vd.day, vd.n from v_registrations_daily vd join events ev on ev.id = vd.event_id where ev.deleted_at is null and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))) v on v.day = d::date group by d order by d`,
     [scope]
   );
   const chart = daily.map((d) => {

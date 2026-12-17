@@ -1,28 +1,52 @@
 import Link from 'next/link';
 import Dash from '@/components/Dash.js';
 import { Alert, Badge, PageHead, Progress } from '@/components/ui.js';
-import { createEvent } from '@/app/actions/admin.js';
+import { createEvent, deleteEventForever, restoreEvent } from '@/app/actions/admin.js';
 import { guard } from '@/lib/guard.js';
 import { can, clientChoices, clientFilter } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { fmt, FORMATS, formatLabel, formatOf } from '@/lib/format.js';
 import NewEventForm from '@/components/NewEventForm.js';
 import { KINDS, FEATURES } from '@/lib/features.js';
+import { BIN_DAYS, binDaysLeft, purgeBin } from '@/lib/bin.js';
 
 export const dynamic = 'force-dynamic';
+
+// The filter chips above the list: the status of an event. "bin" shows the events that were deleted (kept for BIN_DAYS days).
+const FILTERS = [
+  ['all', 'All'],
+  ['open', 'Open'],
+  ['draft', 'Draft'],
+  ['closed', 'Closed'],
+  ['archived', 'Archived'],
+];
 
 export default async function EventsList({ searchParams }) {
   const sp = await searchParams;
   const user = await guard('event.edit', null);
+  // Events that have been in the Bin for more than 30 days are removed for good (the daily job does this too).
+  await purgeBin();
   // An admin sees only the events of their own client(s); a Super Admin sees every client's events.
   const scope = await clientFilter(user.id);
-  const events = await db.rows(
+  const all = await db.rows(
     `select d.*, p.stages, p.tasks, p.done_tasks, ev.kind, ev.kind_other, ev.format, c.name as client_name
        from v_event_dashboard d join v_event_plan p on p.event_id = d.event_id join events ev on ev.id = d.event_id join clients c on c.id = ev.client_id
-      where ($1::uuid[] is null or ev.client_id = any($1::uuid[]))
+      where ev.deleted_at is null and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))
       order by d.starts_at nulls last`,
     [scope]
   );
+  const binned = await db.rows(
+    `select ev.id, ev.slug, ev.title, ev.status, ev.starts_at, ev.deleted_at, c.name as client_name,
+            (select count(*)::int from registrations r where r.event_id = ev.id) as registrations
+       from events ev join clients c on c.id = ev.client_id
+      where ev.deleted_at is not null and ($1::uuid[] is null or ev.client_id = any($1::uuid[]))
+      order by ev.deleted_at desc`,
+    [scope]
+  );
+  const count = (k) => (k === 'all' ? all.length : all.filter((e) => e.status === k).length);
+  const status = [...FILTERS.map(([k]) => k), 'bin'].includes(sp.status) ? sp.status : 'all';
+  const events = status === 'all' || status === 'bin' ? all : all.filter((e) => e.status === status);
+  const chipHref = (k) => (k === 'all' ? '/admin/events' : `/admin/events?status=${k}`);
   const canCreate = await can(user.id, 'event.create');
   const clients = canCreate ? await clientChoices(user.id) : [];
   const showClient = scope === null || clients.length > 1;
@@ -30,22 +54,51 @@ export default async function EventsList({ searchParams }) {
     <Dash active="events">
       <PageHead title="Events" sub="Create an event, then work through its plan stage by stage.">{canCreate ? <a className="btn" href="#new" style={{ marginTop: 0 }}>+ New event</a> : null}</PageHead>
       <Alert error={sp.error} notice={sp.notice} />
-      <div className="grid two">
-        {events.map((e) => (
-          <Link key={e.event_id} href={`/admin/events/${e.slug}`} style={{ color: 'inherit', textDecoration: 'none' }}>
-            <div className="card hover flat">
-              <div className="row between"><h2 style={{ margin: 0 }}>{e.title}</h2><Badge>{e.status}</Badge></div>
-              <p className="muted small">{showClient ? <><b>{e.client_name}</b>{' · '}</> : null}{e.starts_at ? fmt(e.starts_at) : 'Date to be announced'}{` · ${formatLabel(e.format).replace(/ \(.*\)$/, '')}`}{e.kind === 'other' && e.kind_other ? ` · ${e.kind_other}` : ''}</p>
-              <div className="row" style={{ gap: 22, margin: '12px 0' }}>
-                <div><b className="big">{e.registrations}</b><div className="muted small">registered</div></div>
-                <div><b className="big">{e.attended}</b><div className="muted small">checked in</div></div>
-                <div><b className="big">{e.done_tasks}/{e.tasks}</b><div className="muted small">plan tasks</div></div>
-              </div>
-              {e.tasks ? <Progress value={e.done_tasks} max={e.tasks} /> : null}
-            </div>
-          </Link>
+      <nav className="ev-filter" aria-label="Filter events by status">
+        {FILTERS.map(([k, label]) => (
+          <Link key={k} href={chipHref(k)} className={`chip-link${status === k ? ' act' : ''}`} aria-current={status === k ? 'true' : undefined}>{label} <span className="ev-count">{count(k)}</span></Link>
         ))}
-      </div>
+        <Link href={chipHref('bin')} className={`chip-link ev-binlink${status === 'bin' ? ' act' : ''}`} aria-current={status === 'bin' ? 'true' : undefined}>Bin <span className="ev-count">{binned.length}</span></Link>
+      </nav>
+      {status === 'bin' ? (
+        <>
+          <p className="muted small">An event you delete stays here for {BIN_DAYS} days. Restore it and it comes back exactly as it was, with its guests and everything else. After {BIN_DAYS} days it is removed for good.</p>
+          {binned.length === 0 ? <p className="card muted">The Bin is empty.</p> : null}
+          <div className="grid two">
+            {binned.map((e) => (
+              <div key={e.id} className="card flat">
+                <div className="row between"><h2 style={{ margin: 0 }}>{e.title}</h2><Badge>{e.status}</Badge></div>
+                <p className="muted small">{showClient ? <><b>{e.client_name}</b>{' · '}</> : null}{e.starts_at ? fmt(e.starts_at) : 'Date to be announced'}{` · ${e.registrations} registered`}</p>
+                <p className="small" style={{ margin: '6px 0 10px' }}>Deleted on {fmt(e.deleted_at)}. <b>{binDaysLeft(e.deleted_at)} {binDaysLeft(e.deleted_at) === 1 ? 'day' : 'days'} left</b> before it is removed for good.</p>
+                <div className="row" style={{ gap: 8 }}>
+                  <form action={restoreEvent}><input type="hidden" name="event_id" value={e.id} /><button className="small" style={{ marginTop: 0 }}>Restore</button></form>
+                  <form action={deleteEventForever}><input type="hidden" name="event_id" value={e.id} /><button className="danger small" style={{ marginTop: 0 }} data-confirm="This removes the event for good, with its plan, guests, itinerary, budget and everything else attached to it. This cannot be undone." data-confirm-label="Delete for good" data-confirm-title={`Delete "${e.title}" for good?`}>Delete for good</button></form>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          {events.length === 0 ? <p className="card muted">{all.length === 0 ? 'There are no events yet.' : `There are no ${status} events.`}</p> : null}
+          <div className="grid two">
+            {events.map((e) => (
+              <Link key={e.event_id} href={`/admin/events/${e.slug}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                <div className="card hover flat">
+                  <div className="row between"><h2 style={{ margin: 0 }}>{e.title}</h2><Badge>{e.status}</Badge></div>
+                  <p className="muted small">{showClient ? <><b>{e.client_name}</b>{' · '}</> : null}{e.starts_at ? fmt(e.starts_at) : 'Date to be announced'}{` · ${formatLabel(e.format).replace(/ \(.*\)$/, '')}`}{e.kind === 'other' && e.kind_other ? ` · ${e.kind_other}` : ''}</p>
+                  <div className="row" style={{ gap: 22, margin: '12px 0' }}>
+                    <div><b className="big">{e.registrations}</b><div className="muted small">registered</div></div>
+                    <div><b className="big">{e.attended}</b><div className="muted small">checked in</div></div>
+                    <div><b className="big">{e.done_tasks}/{e.tasks}</b><div className="muted small">plan tasks</div></div>
+                  </div>
+                  {e.tasks ? <Progress value={e.done_tasks} max={e.tasks} /> : null}
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
       {canCreate ? <NewEventForm action={createEvent} kinds={KINDS} formats={FORMATS} features={FEATURES.filter((f) => !f.hidden)} clients={clients} /> : null}
     </Dash>
   );

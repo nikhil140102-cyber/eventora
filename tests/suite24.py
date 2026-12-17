@@ -7,7 +7,7 @@ def T(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1; print('FAIL',n,str(x)[:300])
-E='demo-summit-2027'; D=f'/admin/events/{E}'; REGS=D+'/registrations'; BOARDS=D+'/boards'; PUB=D+'/public'
+E='demo-summit-2027'; D=f'/admin/events/{E}'; REGS=D+'/registrations'; BOARDS=D+'/boards'; PUB=D+'?open=public'
 sa=C(); sa.login('superadmin@eventora.test')
 ad=C(); ad.login('admin@eventora.test')
 ow=C(); ow.login('superadmin@eventora.test')

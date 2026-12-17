@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export default async function ClientEvent({ params }) {
   const { slug } = await params;
   const user = await requireUser();
-  const event = await db.one('select * from events where slug = $1', [slug]);
+  const event = await db.one('select * from events where slug = $1 and deleted_at is null', [slug]);
   if (!event) notFound();
   if (!(await can(user.id, 'report.view', event.id))) redirect('/forbidden');
   const s = await db.one('select * from v_event_dashboard where event_id = $1', [event.id]);

@@ -12,7 +12,7 @@ const ARRIVAL = ['expected', 'arrived', 'not_attended'];
 
 async function deskEvent(formData) {
   const slug = str(formData, 'slug');
-  const e = await db.one('select id, slug from events where slug = $1', [slug]);
+  const e = await db.one('select id, slug from events where slug = $1 and deleted_at is null', [slug]);
   if (!e) redirect('/forbidden');
   const user = await guard('reception.edit', e.id);
   return { e, user, back: (extra) => redirect(url(`/reception/${e.slug}`, { q: str(formData, 'q'), show: str(formData, 'show'), ...extra })) };
