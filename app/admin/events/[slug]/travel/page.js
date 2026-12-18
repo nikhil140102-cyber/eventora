@@ -12,6 +12,7 @@ import { fmt, toInput } from '@/lib/format.js';
 import { eventPeople, personLabel } from '@/lib/eventtools.js';
 import { eventFeatures } from '@/lib/features.js';
 import FilterBar from '@/components/FilterBar.js';
+import BulkBar from '@/components/BulkBar.js';
 import { readTripFilter, tripActive, tripItems, tripProviders, tripQuery } from '@/lib/exports.js';
 import { BOOKING_STATUS as STATUS, OCCUPANCY, STATUS_LABEL } from '@/lib/bookstatus.js';
 
@@ -112,7 +113,7 @@ export default async function TravelTab({ params, searchParams }) {
             const fid = `b-${b.id}`;
             return (
               <tr key={b.id}>
-                <td style={{ minWidth: 150 }}>{person(b)}</td>
+                <td style={{ minWidth: 150 }}><input type="checkbox" name="ids" value={b.id} form="bulk-travel" className="bulk-pick" aria-label={`Select ${b.full_name || b.email}`} style={{ marginRight: 8, verticalAlign: 'middle' }} />{person(b)}</td>
                 <td>{b.provider || <span className="muted">–</span>}{b.reference ? <span className="sub">{k === 'flight' ? 'PNR ' : ''}{b.reference}</span> : null}</td>
                 {k === 'cab' ? (
                   <>
@@ -159,7 +160,7 @@ export default async function TravelTab({ params, searchParams }) {
           const fid = `b-${b.id}`;
           return (
             <tr key={b.id}>
-              <td style={{ minWidth: 150 }}>{person(b)}</td>
+              <td style={{ minWidth: 150 }}><input type="checkbox" name="ids" value={b.id} form="bulk-travel" className="bulk-pick" aria-label={`Select ${b.full_name || b.email}`} style={{ marginRight: 8, verticalAlign: 'middle' }} />{person(b)}</td>
               <td>{KIND_NAME[b.kind] || b.kind}</td>
               <td>{b.provider || <span className="muted">–</span>}{b.reference ? <span className="sub">{b.kind === 'flight' ? 'PNR ' : ''}{b.reference}</span> : null}</td>
               <td className="wraps">{detailOf(b) || <span className="muted">–</span>}</td>
@@ -223,6 +224,18 @@ export default async function TravelTab({ params, searchParams }) {
           ]}
           note={isAll ? 'The full itinerary file has every part as its own sheet. Open Cab, Flight or Stay and hotel to download one kind with these filters.' : `The file holds exactly the ${noun(2)} listed below, with the filters above. Dates are the ${isCab ? 'pick-up day' : view === 'flight' ? 'departure day' : 'check-in day'}; entries with no time are left out when you pick dates. The full itinerary file has every part as its own sheet.`}
         />
+        {mine.length || other.length ? (
+          <BulkBar formId="bulk-travel" action={S.bulkUpdateBookings} noun="entry" nounMany="entries" title="Edit many at once">
+            <Hid eventId={e.id} tab="travel" extra={{ view }} />
+            <label>Status
+              <select name="status" defaultValue=""><option value="">No change</option>{STATUS.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}</select></label>
+            <label>{isAll ? 'Provider' : c.provider}<input name="provider" placeholder="No change" maxLength={120} /></label>
+            {view === 'hotel' || isAll ? (
+              <label>Occupancy (stays only)
+                <select name="occupancy" defaultValue=""><option value="">No change</option>{OCCUPANCY.map((o) => <option key={o}>{o}</option>)}<option value="clear">Not set</option></select></label>
+            ) : null}
+          </BulkBar>
+        ) : null}
         {isAll ? tableAll(mine) : table(mine, view)}
         {mine.length === 0 ? <div className="empty">{filtered ? `No ${noun(2)} match these filters. Change them or press Clear filters.` : `No ${noun(2)} yet. Press Add to create one.`}</div> : null}
       </div>

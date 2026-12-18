@@ -91,9 +91,9 @@ T('staff cannot open the hotel page', st.get(H).status_code in (302,307,403)); T
 # ---- cab list and quotes
 CB=M+'/cab'
 # add two guests to the event, then to the cab list
-gf=form(ad,M+'/guests',['invited_by'],lacks=('id',))
+gf=form(ad,M+'/guests',['invited_by','full_name'],lacks=('id',))
 for nm,ph in [('Asha Rao','+91 98100 00001'),('Ravi Menon','+91 98100 00002')]:
-    send(ad,M+'/guests',form(ad,M+'/guests',['invited_by'],lacks=('id',)),{'full_name':nm,'email':nm.split()[0].lower()+'@example.test','phone':ph,'status':'confirmed'})
+    send(ad,M+'/guests',form(ad,M+'/guests',['invited_by','full_name'],lacks=('id',)),{'full_name':nm,'email':nm.split()[0].lower()+'@example.test','phone':ph,'status':'confirmed'})
 cp=ad.get(CB).text
 T('cab page opens with the empty list', 'Cab list for the vendor' in cp and 'Nobody needs a cab yet' in cp and 'Cab vendor quotes' in cp)
 T('guests offered to add', 'Asha Rao' in cp and 'Ravi Menon' in cp)

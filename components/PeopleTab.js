@@ -3,6 +3,9 @@ import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import { Badge } from '@/components/ui.js';
 import Act from '@/components/Act.js';
 import RowEdit from '@/components/RowEdit.js';
+import BulkBar from '@/components/BulkBar.js';
+import FilterBar from '@/components/FilterBar.js';
+import { BOOKING_STATUS, STATUS_LABEL } from '@/lib/bookstatus.js';
 import ImportBox from '@/components/ImportBox.js';
 import * as A from '@/app/actions/admin.js';
 import { can } from '@/lib/permissions.js';
@@ -90,7 +93,7 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
   const canMeals = await can(user.id, 'itinerary.manage', e.id);
   const emails = [...new Set(guests.map((g) => String(g.email || '').trim().toLowerCase()).filter(Boolean))];
   const [trips, mealCounts, mailUsers] = await Promise.all([
-    db.rows(`select id, guest_id, user_id, kind, status, provider, from_place, to_place, occupancy from travel_bookings where event_id = $1 and kind in ('flight','hotel') order by starts_at nulls last, created_at`, [e.id]),
+    db.rows(`select id, guest_id, user_id, kind, status, provider, from_place, to_place, occupancy from travel_bookings where event_id = $1 and kind in ('flight','hotel','cab') order by starts_at nulls last, created_at`, [e.id]),
     db.rows('select guest_id, count(*)::int as n from event_meals where event_id = $1 group by guest_id', [e.id]),
     emails.length ? db.rows('select id, lower(email) as email from users where lower(email) = any($1::text[])', [emails]) : [],
   ]);
@@ -102,6 +105,25 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
   };
   const nameQ = (g) => encodeURIComponent(g.full_name);
   const count = (f) => guests.filter(f).length;
+  // Filters above the table (in the page address): the flight, the mode of travel, and a search. They only change which rows are listed.
+  const one = (v) => String(Array.isArray(v) ? v[0] : v || '').trim();
+  const flightF = ['has', 'none', ...BOOKING_STATUS].includes(one(sp.flight)) ? one(sp.flight) : '';
+  const modeF = ['flight', 'cab', 'both', 'none'].includes(one(sp.mode)) ? one(sp.mode) : '';
+  const qF = one(sp.q).toLowerCase().slice(0, 80);
+  const hasFlight = (g) => tripsOf(g, 'flight').length > 0;
+  const hasCab = (g) => !!g.needs_cab || tripsOf(g, 'cab').length > 0;
+  const filtered = !!(flightF || modeF || qF);
+  const shown = guests.filter((g) => {
+    if (flightF === 'has' && !hasFlight(g)) return false;
+    if (flightF === 'none' && hasFlight(g)) return false;
+    if (BOOKING_STATUS.includes(flightF) && !tripsOf(g, 'flight').some((b) => b.status === flightF)) return false;
+    if (modeF === 'flight' && !hasFlight(g)) return false;
+    if (modeF === 'cab' && !hasCab(g)) return false;
+    if (modeF === 'both' && !(hasFlight(g) && hasCab(g))) return false;
+    if (modeF === 'none' && (hasFlight(g) || hasCab(g))) return false;
+    if (qF && ![g.full_name, g.email, g.company, g.phone].some((x) => String(x || '').toLowerCase().includes(qF))) return false;
+    return true;
+  });
   const stats = isHost ? [
     ['Hosts', guests.length],
     ['Arrived', count((g) => g.status === 'attended')],
@@ -122,14 +144,42 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
       <div className="statrow">{stats.map(([l, n]) => <div key={l} className="mini"><b>{n}</b><span>{l}</span></div>)}</div>
       <div className="card tight">
         <div className="toolbar"><b>{isHost ? 'Host list' : 'Guest list'}</b><span className="muted small">{isHost ? `${guests.length} ${guests.length === 1 ? 'host' : 'hosts'} from your side.` : `${guests.length} invited guests. Registered attendees are added to the attendee guest list automatically.`}</span><a className="btn small secondary" style={{ marginTop: 0, marginLeft: 'auto' }} href={`/admin/events/${e.slug}/passes?side=${side}`}>Check-in passes (QR)</a>{isHost ? null : <a className="btn small" style={{ marginTop: 0 }} href={`/admin/events/${e.slug}/boards`}>Guest boards (login)</a>}</div>
+        <FilterBar
+          idp="pf" active={filtered} clearHref={`/admin/events/${e.slug}/${tab}`}
+          fields={[
+            { kind: 'select', name: 'flight', label: 'Flight', value: flightF, options: [{ value: '', label: 'Any' }, { value: 'has', label: 'Has a flight' }, { value: 'none', label: 'No flight added' }, ...BOOKING_STATUS.map((v) => ({ value: v, label: STATUS_LABEL[v] }))] },
+            { kind: 'select', name: 'mode', label: 'Mode of travel', value: modeF, options: [{ value: '', label: 'Any' }, { value: 'flight', label: 'Flight' }, { value: 'cab', label: 'Cab' }, { value: 'both', label: 'Flight and cab' }, { value: 'none', label: 'Nothing arranged' }] },
+            { kind: 'text', name: 'q', label: 'Search', value: one(sp.q).slice(0, 80), placeholder: 'Name, email, company or phone' },
+          ]}
+          count={filtered ? `${shown.length} of ${guests.length}` : `${guests.length} ${guests.length === 1 ? (isHost ? 'host' : 'guest') : (isHost ? 'hosts' : 'guests')}`}
+          note="Flight uses the flights added in the Itinerary. A cab counts when the person needs one or has a cab entry."
+        />
+        {manage && guests.length ? (
+          <BulkBar formId={`bulk-${tab}`} action={A.bulkUpdateGuests} noun={isHost ? 'host' : 'guest'} nounMany={isHost ? 'hosts' : 'guests'} title="Edit many at once">
+            <Hid eventId={e.id} tab={tab} />
+            <label>Status
+              <select name="status" defaultValue=""><option value="">No change</option>{STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+            <label>Company<input name="company" placeholder="No change" maxLength={120} /></label>
+            <label>Designation<input name="designation" placeholder="No change" maxLength={80} /></label>
+            <label>Invited by<input name="invited_by" placeholder="No change" maxLength={80} /></label>
+            <label>Cab
+              <select name="needs_cab" defaultValue=""><option value="">No change</option><option value="yes">Needs a cab</option><option value="no">No cab needed</option></select></label>
+            {mealsOn ? (
+              <label>Food
+                <select name="diet" defaultValue=""><option value="">No change</option><option value="veg">Veg</option><option value="nonveg">Non-veg</option><option value="clear">Not told</option></select></label>
+            ) : null}
+            <label>Type
+              <select name="side" defaultValue=""><option value="">No change</option><option value="guest">Guest</option><option value="host">Host</option></select></label>
+          </BulkBar>
+        ) : null}
         <div className="scroll-x"><table className={`tbl-pad guest-tbl sticky-first wide-tbl${extra.length ? ' has-extra' : ''}`}>
           <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th><th>Travel</th><th>Hotel</th><th>Meals</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
-            {guests.map((g) => {
+            {shown.map((g) => {
               const fid = `g-${g.id}`;
               return (
                 <tr key={g.id}>
-                  <td><input form={fid} type="hidden" name="side" value={g.side} /><input form={fid} type="hidden" name="absence_reason" value={g.absence_reason || ''} /><input form={fid} name="full_name" defaultValue={g.full_name} style={{ fontWeight: 600 }} disabled={!manage} /></td>
+                  <td>{manage ? <input type="checkbox" name="ids" value={g.id} form={`bulk-${tab}`} className="bulk-pick" aria-label={`Select ${g.full_name}`} style={{ marginRight: 8, verticalAlign: 'middle' }} /> : null}<input form={fid} type="hidden" name="side" value={g.side} /><input form={fid} type="hidden" name="absence_reason" value={g.absence_reason || ''} /><input form={fid} name="full_name" defaultValue={g.full_name} style={{ fontWeight: 600, width: manage ? 'calc(100% - 26px)' : undefined }} disabled={!manage} /></td>
                   <td><input form={fid} name="email" type="email" defaultValue={g.email} placeholder="no email" disabled={!manage} /></td>
                   <td><input form={fid} name="phone" defaultValue={g.phone || ''} placeholder="no phone" disabled={!manage} /></td>
                   <td><input form={fid} name="company" defaultValue={g.company} disabled={!manage} /></td>
@@ -165,7 +215,7 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
             })}
           </tbody>
         </table></div>
-        {guests.length === 0 ? <div className="empty">{isHost ? 'No hosts yet.' : 'No guests yet.'}</div> : null}
+        {guests.length === 0 ? <div className="empty">{isHost ? 'No hosts yet.' : 'No guests yet.'}</div> : shown.length === 0 ? <div className="empty">No {isHost ? 'hosts' : 'guests'} match these filters. Change them or press Clear filters.</div> : null}
       </div>
       {canLogin && missing.length > 0 ? (
         <form action={A.createGuestLogins} className="card tight">

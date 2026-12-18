@@ -6,7 +6,7 @@ import { db } from '@/lib/db.js';
 import { guard, str, url } from '@/lib/guard.js';
 import { fromInput, isEmail, isUuid, slugify } from '@/lib/format.js';
 import { copyVenues, saveVenues } from '@/lib/venues.js';
-import { BIN_DAYS } from '@/lib/bin.js';
+import { binDays } from '@/lib/bin.js';
 import { copySections } from '@/lib/sections.js';
 import { copyPageContent } from '@/lib/pagecontent.js';
 import { getOrg, can, canUseClient, clientFilter, isPlatformUser, seesAllClients } from '@/lib/permissions.js';
@@ -21,6 +21,7 @@ import { createGuestLogin, createLoginsFor } from '@/lib/guestlogins.js';
 import { MERGE_ANSWERS, extraQuestions, readExtra } from '@/lib/formextra.js';
 import { appUrl, sendEmail, sendTemplate } from '@/lib/mail.js';
 import { runMailTest } from '@/lib/mailtest.js';
+import { bulkIds, bulkSet, plural } from '@/lib/bulkedit.js';
 import { seedStandardPlan, TASK_STATUS, isFinished } from '@/lib/plan.js';
 import { formatFields, uniqueSlug } from '@/lib/eventfields.js';
 import { applyTemplate, cleanSettings, writeChecklist } from '@/lib/templates.js';
@@ -235,8 +236,8 @@ export async function updateEvent(formData) {
   await db.tx(async (t) => {
     await saveVenues(t, e.id, where.venues);
     await t.query(
-      `update events set title=$2, description=$3, venue=$4, format=$5, online_url=$6, starts_at=$7, ends_at=$8, status=$9, guest_list_visibility=$10, capacity=$11, agenda=$12 where id=$1`,
-      [e.id, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, status, visibility, optNum(str(formData, 'capacity')), String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000)]
+      `update events set title=$2, description=$3, venue=$4, format=$5, online_url=$6, starts_at=$7, ends_at=$8, status=$9, guest_list_visibility=$10, capacity=$11, agenda=$12, show_places=$13 where id=$1`,
+      [e.id, title, str(formData, 'description'), where.venue, where.format, where.online_url, startsAt, endsAt, status, visibility, optNum(str(formData, 'capacity')), String(formData.get('agenda') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000), formData.get('show_places') === 'on']
     );
   });
   await extendGuestAccess(await db.one('select id, starts_at, ends_at from events where id = $1', [e.id]));
@@ -244,13 +245,13 @@ export async function updateEvent(formData) {
   redirect(back(e, formData, { notice: 'Event saved.' }));
 }
 
-// "Delete event" moves the event to the Bin. It disappears for the team and for guests, and can be restored for BIN_DAYS days (see lib/bin.js).
+// "Delete event" moves the event to the Bin. It disappears for the team and for guests, and can be restored for the number of days set on the Platform page (see lib/bin.js).
 export async function deleteEvent(formData) {
   const e = await eventById(str(formData, 'event_id'));
   const user = await guard('event.edit', e.id);
   await db.query('update events set deleted_at = now() where id = $1 and deleted_at is null', [e.id]);
   await audit(db, user.id, 'event.deleted', 'event', e.id, { slug: e.slug, title: e.title, to: 'bin' });
-  redirect(url('/admin/events', { notice: `${e.title} was moved to the Bin. You can restore it from the Bin for ${BIN_DAYS} days.` }));
+  redirect(url('/admin/events', { notice: `${e.title} was moved to the Bin. You can restore it from the Bin for ${await binDays()} days.` }));
 }
 
 // Puts an event from the Bin back, as it was.
@@ -263,7 +264,7 @@ export async function restoreEvent(formData) {
   redirect(url('/admin/events', { notice: `${e.title} was restored.` }));
 }
 
-// Removes an event that is in the Bin for good, now, instead of waiting for the 30 days to pass. It cannot be undone.
+// Removes an event that is in the Bin for good, now, instead of waiting for the Bin days to pass. It cannot be undone.
 export async function deleteEventForever(formData) {
   const e = await eventById(str(formData, 'event_id'));
   const user = await guard('event.edit', e.id);
@@ -289,9 +290,9 @@ export async function addContact(formData) {
   if (!name) redirect(back(e, formData, { error: 'Please enter a name for the contact.' }));
   const grp = await contactGroup(e.id, str(formData, 'group_id'));
   await db.query(
-    `insert into event_contacts (event_id, name, role_title, phone, email, whatsapp, is_escalation, group_id, position)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(position),0)+1 from event_contacts where event_id=$1))`,
-    [e.id, name, str(formData, 'role_title'), str(formData, 'phone'), str(formData, 'email'), str(formData, 'whatsapp'), formData.get('is_escalation') === 'on', grp]
+    `insert into event_contacts (event_id, name, role_title, phone, email, whatsapp, is_escalation, group_id, category, show_public, position)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,(select coalesce(max(position),0)+1 from event_contacts where event_id=$1))`,
+    [e.id, name, str(formData, 'role_title'), str(formData, 'phone'), str(formData, 'email'), str(formData, 'whatsapp'), formData.get('is_escalation') === 'on', grp, str(formData, 'category').slice(0, 60), formData.get('show_public') === 'on']
   );
   redirect(back(e, formData, { notice: 'Contact added.' }));
 }
@@ -303,10 +304,39 @@ export async function updateContact(formData) {
   const name = str(formData, 'name');
   if (!isUuid(id) || !name) redirect(back(e, formData, { error: 'A contact needs a name.' }));
   const grp = await contactGroup(e.id, str(formData, 'group_id'));
-  await db.query(`update event_contacts set name=$3, role_title=$4, phone=$5, email=$6, whatsapp=$7, is_escalation=$8, group_id=$9 where id=$1 and event_id=$2`, [
+  await db.query(`update event_contacts set name=$3, role_title=$4, phone=$5, email=$6, whatsapp=$7, is_escalation=$8, group_id=$9, category=$10, show_public=$11 where id=$1 and event_id=$2`, [
     id, e.id, name, str(formData, 'role_title'), str(formData, 'phone'), str(formData, 'email'), str(formData, 'whatsapp'), formData.get('is_escalation') === 'on', grp,
+    str(formData, 'category').slice(0, 60), formData.get('show_public') === 'on',
   ]);
   redirect(back(e, formData, { notice: 'Contact saved.' }));
+}
+
+// Bulk edit on the Contacts tab: the ticked contacts all get the chosen group, category, public-page switch or escalation setting.
+// A box left on "No change" (or empty) leaves that field alone.
+export async function bulkUpdateContacts(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('contact.manage', e.id);
+  const ids = bulkIds(formData);
+  if (!ids.length) redirect(back(e, formData, { error: 'Tick at least one contact first.' }));
+  const changes = [];
+  const grpRaw = str(formData, 'group_id');
+  if (grpRaw === '__everyone') changes.push(['group_id', null]);
+  else if (grpRaw) {
+    const grp = await contactGroup(e.id, grpRaw);
+    if (!grp) redirect(back(e, formData, { error: 'That group is not part of this event.' }));
+    changes.push(['group_id', grp]);
+  }
+  const cat = str(formData, 'category').slice(0, 60);
+  if (formData.get('clear_category') === 'on') changes.push(['category', '']);
+  else if (cat) changes.push(['category', cat]);
+  const pub = str(formData, 'show_public');
+  if (pub === 'on' || pub === 'off') changes.push(['show_public', pub === 'on']);
+  const esc = str(formData, 'is_escalation');
+  if (esc === 'yes' || esc === 'no') changes.push(['is_escalation', esc === 'yes']);
+  if (!changes.length) redirect(back(e, formData, { error: 'Choose what to change for the ticked contacts.' }));
+  const n = await bulkSet('event_contacts', e.id, ids, changes);
+  await audit(db, actor.id, 'contact.bulk_updated', 'event', e.id, { count: n, fields: changes.map(([c]) => c) });
+  redirect(back(e, formData, { notice: `${plural(n, 'contact')} updated.` }));
 }
 
 export async function deleteContact(formData) {
@@ -458,6 +488,35 @@ export async function updateCabDetails(formData) {
     id, e.id, str(formData, 'pickup_address').slice(0, 300), str(formData, 'drop_address').slice(0, 300), str(formData, 'cab_remarks').slice(0, 300),
   ]);
   redirect(back(e, formData, { notice: 'Cab details saved.' }));
+}
+// Bulk edit on the Guests and Hosts tabs: the ticked people all get the chosen status, company, designation, invited by, cab, food or type.
+// A box left on "No change" (or empty) leaves that field alone.
+export async function bulkUpdateGuests(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('guest.manage', e.id);
+  const ids = bulkIds(formData);
+  if (!ids.length) redirect(back(e, formData, { error: 'Tick at least one person first.' }));
+  const changes = [];
+  const status = str(formData, 'status');
+  if (status) {
+    if (!GUEST_STATUS.includes(status)) redirect(back(e, formData, { error: 'Invalid guest status.' }));
+    changes.push(['status', status]);
+  }
+  for (const [field, max] of [['company', 120], ['designation', 80], ['invited_by', 80]]) {
+    const v = str(formData, field).slice(0, max);
+    if (v) changes.push([field, v]);
+  }
+  const cab = str(formData, 'needs_cab');
+  if (cab === 'yes' || cab === 'no') changes.push(['needs_cab', cab === 'yes']);
+  const diet = str(formData, 'diet');
+  if (diet === 'veg' || diet === 'nonveg') changes.push(['diet', diet]);
+  else if (diet === 'clear') changes.push(['diet', '']);
+  const side = str(formData, 'side');
+  if (side === 'guest' || side === 'host') changes.push(['side', side]);
+  if (!changes.length) redirect(back(e, formData, { error: 'Choose what to change for the ticked people.' }));
+  const n = await bulkSet('guests', e.id, ids, changes);
+  await audit(db, actor.id, 'guest.bulk_updated', 'event', e.id, { count: n, fields: changes.map(([c]) => c) });
+  redirect(back(e, formData, { notice: `${plural(n, 'person', 'people')} updated.` }));
 }
 export async function deleteGuest(formData) {
   const e = await eventById(str(formData, 'event_id'));

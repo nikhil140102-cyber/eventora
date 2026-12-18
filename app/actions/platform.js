@@ -9,6 +9,7 @@ import { isEmail, isUuid } from '@/lib/format.js';
 import { MAIL_KEYS, MAIL_PRESETS, forgetMailConfig } from '@/lib/mail.js';
 import { runMailTest } from '@/lib/mailtest.js';
 import { openText, sealText } from '@/lib/secretbox.js';
+import { getSetting } from '@/lib/settings.js';
 
 // Every export here is callable from the browser, so each one checks its own permission.
 
@@ -18,14 +19,20 @@ export async function savePlatformSettings(formData) {
   const days = Number(str(formData, 'document_retention_days'));
   if (!name) redirect(url('/admin/platform', { error: 'Please enter the organisation name.' }));
   if (!Number.isInteger(days) || days < 1 || days > 365) redirect(url('/admin/platform', { error: 'Keep documents for between 1 and 365 days after the event.' }));
+  // The Bin days: a form without the box (an older page) leaves the saved number alone.
+  const binRaw = formData.get('bin_days');
+  const binDaysNow = binRaw === null ? Number(await getSetting('bin_days')) || 30 : Number(String(binRaw).trim());
+  if (!Number.isInteger(binDaysNow) || binDaysNow < 1 || binDaysNow > 365) redirect(url('/admin/platform', { error: 'Keep deleted events in the Bin for between 1 and 365 days.' }));
   await db.tx(async (t) => {
     await t.query('update organizations set name = $1 where id = (select id from organizations order by created_at limit 1)', [name]);
     await setSettingTx(t, 'document_retention_days', String(days), actor.id);
+    await setSettingTx(t, 'bin_days', String(binDaysNow), actor.id);
     await setSettingTx(t, 'public_registration_enabled', formData.get('public_registration_enabled') === 'on' ? '1' : '0', actor.id);
     await setSettingTx(t, 'sync_api_enabled', formData.get('sync_api_enabled') === 'on' ? '1' : '0', actor.id);
     await setSettingTx(t, 'audit_show_super', formData.get('audit_show_super') === 'on' ? '1' : '0', actor.id);
     await audit(t, actor.id, 'platform.settings_saved', 'platform', 'settings', {
       document_retention_days: days,
+      bin_days: binDaysNow,
       public_registration_enabled: formData.get('public_registration_enabled') === 'on',
       sync_api_enabled: formData.get('sync_api_enabled') === 'on',
       audit_show_super: formData.get('audit_show_super') === 'on',

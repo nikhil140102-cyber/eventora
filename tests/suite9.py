@@ -47,7 +47,7 @@ ef=[x for x in ad.forms(E+'/registrations') if x[1].get('full_name')=='Pen Dingo
 r=send(ad,E+'/registrations',ef,{'status':'cancelled'})
 T('cancelled registration leaves the Guests tab', 'Pen Dingo' not in ad.get(E+'/guests').text)
 # a guest invited by hand with the same email is linked, not duplicated
-gf=[x for x in ad.forms(E+'/guests') if 'side' in x[1] and 'designation' in x[1] and 'id' not in x[1]][0]
+gf=[x for x in ad.forms(E+'/guests') if 'side' in x[1] and 'designation' in x[1] and 'full_name' in x[1] and 'id' not in x[1]][0]
 send(ad,E+'/guests',gf,{'full_name':'Manual Mona','email':'mona.m@example.test','status':'invited'})
 r=send(ad,E+'/registrations',rf[0],{'full_name':'Manual Mona','email':'mona.m@example.test','status':'confirmed'})
 g=ad.get(E+'/guests').text

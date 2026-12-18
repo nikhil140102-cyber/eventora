@@ -4,8 +4,9 @@ import { Stat } from '@/components/ui.js';
 import { deleteEvent, duplicateEvent, updateEvent } from '@/app/actions/admin.js';
 import { db } from '@/lib/db.js';
 import { can } from '@/lib/permissions.js';
-import { toInput, FORMATS } from '@/lib/format.js';
+import { toInput, fmtDate, FORMATS } from '@/lib/format.js';
 import { eventFeatures } from '@/lib/features.js';
+import { binDays } from '@/lib/bin.js';
 import FormatPicker from '@/components/FormatPicker.js';
 import StartEndFields from '@/components/StartEndFields.js';
 import PublicPageEditor from '@/components/PublicPageEditor.js';
@@ -25,6 +26,7 @@ export default async function EventDetails({ params, searchParams }) {
   // The card only shows while the "Landing page" module is on in Setup for this event.
   const canPublic = features.has('landing') && (await can(user.id, 'event.setup', e.id));
   const publicOpen = canPublic && sp.open === 'public';
+  const keepDays = await binDays();
   const maker = e.created_by ? await db.one('select full_name as name from users where id = $1', [e.created_by]) : null;
   const base = `/admin/events/${e.slug}`;
   const awaiting = (await db.one(`select count(*)::int as n from registrations where event_id = $1 and status = 'pending'`, [e.id])).n;
@@ -42,7 +44,7 @@ export default async function EventDetails({ params, searchParams }) {
 
       <form action={updateEvent} className="card">
         <h2>Event details</h2>
-        <p className="muted small">Change anything here and press Save. Times are in IST.{maker ? <> Created by <b>{maker.name}</b>.</> : null}</p>
+        <p className="muted small">Change anything here and press Save. Times are in IST.{maker ? <> Created by <b>{maker.name}</b>.</> : null}{e.created_at ? <> Created on <b>{fmtDate(e.created_at, e.timezone)}</b>.</> : null}</p>
         <Hid eventId={e.id} />
         <div className="form-grid">
           <div className="span-2"><label htmlFor="title">Title</label><input id="title" name="title" defaultValue={e.title} required /></div>
@@ -51,7 +53,8 @@ export default async function EventDetails({ params, searchParams }) {
             <select id="status" name="status" defaultValue={e.status}><option value="draft">Draft (hidden)</option><option value="open">Open for registration</option><option value="closed">Closed</option><option value="archived">Archived</option></select></div>
           <div><label htmlFor="vis">Guest list shown to attendees</label>
             <select id="vis" name="guest_list_visibility" defaultValue={e.guest_list_visibility}><option value="hidden">Hidden</option><option value="names">Names only</option><option value="names_company">Names and companies</option></select></div>
-          <div><label htmlFor="capacity">Capacity (seats)</label><input id="capacity" name="capacity" type="number" min="0" defaultValue={e.capacity ?? ''} placeholder="No limit" /></div>
+          <div><label htmlFor="capacity">Capacity (seats)</label><input id="capacity" name="capacity" type="number" min="0" defaultValue={e.capacity ?? ''} placeholder="No limit" />
+            <label className="tog" style={{ marginTop: 8 }}><input type="checkbox" name="show_places" defaultChecked={!!e.show_places} /><i /> Show the places left on the public page</label></div>
           <FormatPicker formats={FORMATS} defaultFormat={e.format} defaultVenues={venues} defaultLink={e.online_url} />
         </div>
         <div className="split-2">
@@ -94,8 +97,8 @@ export default async function EventDetails({ params, searchParams }) {
 
       <div className="card folded">
         <h2>Delete this event</h2>
-        <p className="muted small">The event moves to the Bin, and guests and the team stop seeing it. You can restore it from the Bin on the Events page for 30 days; after that it is removed for good.</p>
-        <form action={deleteEvent}><Hid eventId={e.id} /><button className="danger small" style={{ marginTop: 0 }} data-confirm="The event moves to the Bin, and nobody sees it any more. You can restore it from the Bin on the Events page for 30 days, with its plan, guests, itinerary and budget. After 30 days it is removed for good." data-confirm-label="Move to Bin" data-confirm-title={`Delete "${e.title}"?`}>Delete event</button></form>
+        <p className="muted small">The event moves to the Bin, and guests and the team stop seeing it. You can restore it from the Bin on the Events page for {keepDays} days; after that it is removed for good.</p>
+        <form action={deleteEvent}><Hid eventId={e.id} /><button className="danger small" style={{ marginTop: 0 }} data-confirm={`The event moves to the Bin, and nobody sees it any more. You can restore it from the Bin on the Events page for ${keepDays} days, with its plan, guests, itinerary and budget. After ${keepDays} days it is removed for good.`} data-confirm-label="Move to Bin" data-confirm-title={`Delete "${e.title}"?`}>Delete event</button></form>
       </div>
       </div>
     </EventFrame>

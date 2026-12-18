@@ -11,6 +11,7 @@ import { FEATURES, KINDS, eventFeatures, kindOtherFrom, presetFor, writeFeatures
 import { enableMealQuestions } from '@/lib/formfields.js';
 import { MEAL_TYPES, mealStart } from '@/lib/meals.js';
 import { BOOKING_STATUS, OCCUPANCY } from '@/lib/bookstatus.js';
+import { bulkIds, bulkSet, plural } from '@/lib/bulkedit.js';
 import { getOrg } from '@/lib/permissions.js';
 import { templateFromEvent } from '@/lib/templates.js';
 
@@ -319,6 +320,44 @@ export async function updateBooking(formData) {
     [id, e.id, kind, str(formData, 'provider'), str(formData, 'reference'), str(formData, 'details'), fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, ...cabVals(formData, kind), occVal(str(formData, 'occupancy'), kind)]
   );
   redirect(bk(e, formData, 'travel', { notice: 'Booking saved.', view: kind }));
+}
+
+// Bulk edit on the Itinerary lists (Cab, Flight, Stay and hotel, All): the ticked entries all get the chosen status, provider or (for stays) occupancy.
+// A box left on "No change" (or empty) leaves that field alone.
+export async function bulkUpdateBookings(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('travel.manage', e.id);
+  const view = ['cab', 'flight', 'hotel', 'all'].includes(str(formData, 'view')) ? str(formData, 'view') : '';
+  const fail = (m) => redirect(bk(e, formData, 'travel', { error: m, view }));
+  const ids = bulkIds(formData);
+  if (!ids.length) fail('Tick at least one entry first.');
+  const changes = [];
+  const status = str(formData, 'status');
+  if (status) {
+    if (!BOOKING_STATUS.includes(status)) fail('Invalid status.');
+    changes.push(['status', status]);
+  }
+  const provider = str(formData, 'provider').slice(0, 120);
+  if (provider) changes.push(['provider', provider]);
+  const occ = str(formData, 'occupancy');
+  if (occ && occ !== 'clear' && !OCCUPANCY.includes(occ)) fail('Invalid occupancy.');
+  const touched = new Set();
+  const also = 'updated_at = now()';
+  if (changes.length) {
+    const rows = await db.rows(
+      `update travel_bookings set ${changes.map(([c], i) => `${c} = $${i + 3}`).join(', ')}, ${also} where event_id = $1 and id = any($2::uuid[]) and kind in ('cab','flight','hotel','other') returning id`,
+      [e.id, ids, ...changes.map(([, v]) => v)]
+    );
+    rows.forEach((r) => touched.add(r.id));
+  }
+  if (occ) {
+    // Occupancy belongs to stays only: other kinds in the ticked rows are left alone.
+    const rows = await db.rows(`update travel_bookings set occupancy = $3, ${also} where event_id = $1 and id = any($2::uuid[]) and kind = 'hotel' returning id`, [e.id, ids, occ === 'clear' ? '' : occ]);
+    rows.forEach((r) => touched.add(r.id));
+  }
+  if (!changes.length && !occ) fail('Choose what to change for the ticked entries.');
+  await audit(db, actor.id, 'booking.bulk_updated', 'event', e.id, { count: touched.size, fields: [...changes.map(([c]) => c), ...(occ ? ['occupancy'] : [])] });
+  redirect(bk(e, formData, 'travel', { notice: `${plural(touched.size, 'entry', 'entries')} updated.`, view }));
 }
 
 export async function deleteBooking(formData) {

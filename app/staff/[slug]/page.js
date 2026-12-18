@@ -104,7 +104,7 @@ export default async function StaffEvent({ params, searchParams }) {
           {event.agenda ? <div className="card"><h2>Agenda</h2><p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{event.agenda}</p></div> : null}
           {contacts.length > 0 ? (
             <div className="card"><h2>Points of contact</h2>
-              {contacts.map((c) => <div key={c.id} className="act-row"><div><b>{c.name}</b> {c.role_title ? <span className="muted">· {c.role_title}</span> : null}<div className="muted small">{[c.phone, c.email].filter(Boolean).join(' · ')}</div></div></div>)}
+              {contacts.map((c) => <div key={c.id} className="act-row"><div><b>{c.name}</b> {c.category ? <span className="muted">· {c.category}</span> : null}{c.role_title ? <span className="muted"> · {c.role_title}</span> : null}<div className="muted small">{[c.phone, c.email].filter(Boolean).join(' · ')}</div></div></div>)}
             </div>
           ) : null}
         </div>

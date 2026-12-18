@@ -106,7 +106,7 @@ T('staff delete had no effect', len(re.findall(r'aria-label="Task"',ad.get(PB).t
 g0=ad.get('/admin/events/demo-summit-2027/guests').text
 T('guest stats row', all(x in g0 for x in ['Attended','Not attended','Using a cab','Companies','Hosts arrived','Guests arrived']))
 T('new guest columns', all(x in g0 for x in ['Designation','Invited by']) and 'Reason if not attended' not in g0 and '<th>Type</th>' not in g0 and 'Cab pickup list' not in g0)
-gf=[x for x in ad.forms('/admin/events/demo-summit-2027/guests') if 'invited_by' in x[1] and 'id' not in x[1]][0]
+gf=[x for x in ad.forms('/admin/events/demo-summit-2027/guests') if 'invited_by' in x[1] and 'full_name' in x[1] and 'id' not in x[1]][0]
 T('add-guest form has the new fields', gf is not None and 'side' in gf[1])
 payload={'full_name':'Cab Rider','email':'cab.rider@example.test','phone':'+91 90000 11111','company':'Zeta Corp','designation':'CTO','invited_by':'Kannha','side':'guest','status':'confirmed','needs_cab':'on'}
 r=send(ad,'/admin/events/demo-summit-2027/guests',gf,payload); T('guest with extras added', 'Guest added' in loc(r), loc(r))
@@ -154,7 +154,7 @@ hp=ad.get(H); T('Hosts tab opens', hp.status_code==200 and 'Host list' in hp.tex
 gt=ad.get('/admin/events/demo-summit-2027/guests').text
 T('tab order: Guests then Hosts', gt.find('>Guests<')>0 and gt.find('>Hosts<')>gt.find('>Guests<') and gt.find('>Itinerary<')>gt.find('>Hosts<'))
 T('a guest set to Host appears only on the Hosts tab', 'Cab Rider' in hp.text and 'Cab Rider' not in gt.split('Cab pickup list')[0])
-hf=[x for x in ad.forms(H) if 'side' in x[1] and 'designation' in x[1] and not x[1].get('id')][0]
+hf=[x for x in ad.forms(H) if 'side' in x[1] and 'designation' in x[1] and 'full_name' in x[1] and not x[1].get('id')][0]
 r=send(ad,H,hf,{'full_name':'Host Hari','email':'hari@example.test','phone':'+91 99','company':'Eventora','designation':'Account lead','status':'confirmed','side':'host'})
 T('host added, back on Hosts tab', 'Host added' not in loc(r) and '/hosts' in loc(r) and 'Guest added' in loc(r), loc(r))
 hp=ad.get(H).text; T('new host listed on Hosts', 'Host Hari' in hp and 'Host Hari' not in ad.get('/admin/events/demo-summit-2027/guests').text.split('Cab pickup list')[0])

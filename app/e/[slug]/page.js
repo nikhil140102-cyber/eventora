@@ -78,7 +78,7 @@ export default async function EventPage({ params, searchParams }) {
   const sp = await searchParams;
   const event = await db.one(`select * from events where slug = $1 and status in ('open','closed') and deleted_at is null`, [slug]);
   if (!event) notFound();
-  const contacts = await db.rows('select * from event_contacts where event_id = $1 and group_id is null and not is_escalation order by position', [event.id]);
+  const contacts = await db.rows('select * from event_contacts where event_id = $1 and show_public order by position', [event.id]);
   const taken = await db.one(`select count(*)::int as n from registrations where event_id = $1 and status not in ('cancelled','rejected')`, [event.id]);
   const open = event.status === 'open';
   const fields = open ? await loadFields(event.id, await eventFeatures(event.id)) : [];
@@ -90,7 +90,8 @@ export default async function EventPage({ params, searchParams }) {
   const where = whereText(event);
   const fmtKey = formatOf(event.format);
   const venue = String(event.venue ?? '').trim();
-  const seats = seatInfo(event.capacity, taken?.n);
+  // How many places are left is shown only when the team switched it on for this event (Details tab).
+  const seats = event.show_places ? seatInfo(event.capacity, taken?.n) : null;
   const soon = countdown(event);
   const agenda = parseAgenda(event.agenda);
   const calendar = calendarLink(event, fmtKey === 'online' ? 'Online' : venue);
@@ -123,12 +124,14 @@ export default async function EventPage({ params, searchParams }) {
       </section>
 
       <div className="ev-in">
-        <div className="ev-facts">
+        <div className={`ev-facts${event.show_places ? '' : ' three'}`}>
           <div className="ev-fact"><span className="ev-ico"><Icon name="when" /></span><div><small>When</small><b>{when.big}</b>{when.small ? <span>{when.small}</span> : null}</div></div>
           <div className="ev-fact"><span className="ev-ico"><Icon name="where" /></span><div><small>Where</small><b>{where}</b>{map ? <a href={map} target="_blank" rel="noopener noreferrer">View on map</a> : null}</div></div>
           <div className="ev-fact"><span className="ev-ico"><Icon name="how" /></span><div><small>Format</small><b>{formatBadge(event)}</b>{fmtKey !== 'offline' ? <span>Link sent after you register</span> : <span>{kindLabel(event)}</span>}</div></div>
-          <div className="ev-fact"><span className="ev-ico"><Icon name="seats" /></span><div><small>Places</small>
-            {seats ? <><b>{seats.left > 0 ? `${seats.left} left` : 'All taken'}</b><span>of {seats.cap} places</span></> : <><b>Open to all</b><span>No fixed limit</span></>}</div></div>
+          {event.show_places ? (
+            <div className="ev-fact"><span className="ev-ico"><Icon name="seats" /></span><div><small>Places</small>
+              {seats ? <><b>{seats.left > 0 ? `${seats.left} left` : 'All taken'}</b><span>of {seats.cap} places</span></> : <><b>Open to all</b><span>No fixed limit</span></>}</div></div>
+          ) : null}
         </div>
 
         <Alert error={sp.error} />
@@ -253,6 +256,7 @@ export default async function EventPage({ params, searchParams }) {
                     <div key={c.id} className="ev-person">
                       <span className="ev-av">{initials(c.name)}</span>
                       <div>
+                        {c.category ? <em className="ev-cat">{c.category}</em> : null}
                         <b>{c.name}</b>
                         {c.role_title ? <span className="muted small">{c.role_title}</span> : null}
                         {c.phone ? <a className="small" href={`tel:${String(c.phone).replace(/[^+\d]/g, '')}`}>{c.phone}</a> : null}

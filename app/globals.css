@@ -100,6 +100,8 @@ p { margin: 0 0 .6rem; }
 .ev-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: -3.4rem; position: relative; z-index: 2; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-lg, 0 24px 60px -24px rgba(20,20,60,.35)); overflow: hidden; }
 .ev-fact { display: flex; gap: .85rem; padding: 1.2rem 1.25rem; border-left: 1px solid var(--line); min-width: 0; }
 .ev-fact:first-child { border-left: 0; }
+.ev-facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ev-cat { display: inline-block; align-self: flex-start; font-style: normal; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--brand, #4f46e5); background: color-mix(in srgb, var(--brand, #4f46e5) 10%, transparent); border-radius: 999px; padding: 2px 9px; margin-bottom: 4px; }
 .ev-fact > div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ev-fact small { text-transform: uppercase; letter-spacing: .09em; font-size: .68rem; color: var(--muted); font-weight: 700; }
 .ev-fact b { font-size: 1.02rem; line-height: 1.25; overflow-wrap: anywhere; }
@@ -178,7 +180,7 @@ p { margin: 0 0 .6rem; }
 
 @media (max-width: 960px) {
   .ev-hero-in { padding-top: 3.4rem; padding-bottom: 5.6rem; }
-  .ev-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ev-facts, .ev-facts.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ev-fact:nth-child(3) { border-left: 0; } .ev-fact:nth-child(n+3) { border-top: 1px solid var(--line); }
   .ev-grid { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; padding-top: 1.8rem; }
   .ev-side { position: static; }
@@ -187,7 +189,7 @@ p { margin: 0 0 .6rem; }
   .ev-foot { padding-bottom: 5.5rem; }
 }
 @media (max-width: 560px) {
-  .ev-facts { grid-template-columns: minmax(0, 1fr); margin-top: -3rem; }
+  .ev-facts, .ev-facts.three { grid-template-columns: minmax(0, 1fr); margin-top: -3rem; }
   .ev-fact { border-left: 0 !important; } .ev-fact:nth-child(n+2) { border-top: 1px solid var(--line); }
   .ev-two { grid-template-columns: minmax(0, 1fr); }
   .ev-time::before { left: 66px; }
@@ -1602,3 +1604,18 @@ a.rem-link:hover { background: var(--paper2); text-decoration: none; }
 .remind-all { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin: 0; cursor: pointer; }
 .remind-bar input[type=checkbox], .doc-pick { width: 16px; height: 16px; margin: 0; accent-color: var(--accent, #6366f1); }
 .doc-guest .doc-pick { margin: 0 8px 0 0; vertical-align: -2px; }
+
+/* Bulk editing: the strip above a table with Select all and the fields to change for every ticked row. */
+.bulk-bar { display: grid; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper2); }
+.bulk-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bulk-body[hidden] { display: none; }
+.bulk-body { display: grid; gap: 10px; }
+.bulk-fields { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.bulk-fields > label, .bulk-fields > div { display: grid; gap: 4px; margin: 0; font-size: .82rem; font-weight: 600; min-width: 150px; }
+.bulk-fields input, .bulk-fields select { margin: 0; }
+.bulk-fields .tog { display: inline-flex; font-weight: 500; }
+.bulk-go { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bulk-pick { width: 16px !important; min-width: 0 !important; height: 16px; padding: 0 !important; margin: 0 8px 0 0; flex: none; display: inline-block; vertical-align: middle; accent-color: var(--accent, #6366f1); }
+tr.ro input.bulk-pick { pointer-events: auto; opacity: 1; cursor: pointer; }
+th.bulk-col, td.bulk-col { width: 34px; padding-right: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

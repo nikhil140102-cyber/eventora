@@ -140,7 +140,7 @@ export function HelpCard({ c }) {
   return (
     <div className="pt-help">
       <h4>Need a hand?</h4>
-      <div className="pt-hp"><span className="pt-hav">{initials(c.name)}</span><div><b>{c.name}</b><small>{c.role_title || 'Your contact'}</small></div></div>
+      <div className="pt-hp"><span className="pt-hav">{initials(c.name)}</span><div><b>{c.name}</b><small>{[c.category, c.role_title].filter(Boolean).join(' · ') || 'Your contact'}</small></div></div>
       <CallButtons phone={c.phone} whatsapp={c.whatsapp} name={c.name} />
       <p>If your contact is busy, message the help desk and we will respond as soon as we can.</p>
     </div>
@@ -250,7 +250,7 @@ export function ContactCard({ c, tag, tone = 'ind', note }) {
   return (
     <div className="pt-cc">
       <div className="pt-cc-t"><span className={`pt-tpill pt-${tone}`}>{tag}</span></div>
-      <div className="pt-cc-p"><span className="pt-hav pt-hav-l">{initials(c.name)}</span><div><h3>{c.name}</h3><small>{c.role_title || ''}</small></div></div>
+      <div className="pt-cc-p"><span className="pt-hav pt-hav-l">{initials(c.name)}</span><div><h3>{c.name}</h3><small>{[c.category, c.role_title].filter(Boolean).join(' · ')}</small></div></div>
       {c.phone ? <a className="pt-cc-i" href={telHref(c.phone)}><Ico n="phone" size={16} /> {c.phone}</a> : null}
       {c.email ? <a className="pt-cc-i" href={`mailto:${c.email}`}><Ico n="mail" size={16} /> {c.email}</a> : null}
       {note ? <div className="pt-cc-i pt-plain"><Ico n="clock" size={16} /> {note}</div> : null}

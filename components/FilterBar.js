@@ -21,7 +21,7 @@ export default function FilterBar({ idp = 'f', hidden = {}, checks = null, field
       <div className="row" style={ROW}>
         {fields.map((f) => {
           const id = `${idp}-${f.id || f.name}`;
-          if (f.kind === 'text') return <input key={f.name} className="search" name={f.name} defaultValue={f.value} placeholder={f.placeholder} aria-label={f.label} style={{ maxWidth: 220 }} />;
+          if (f.kind === 'text') return <input key={f.name} className="search" name={f.name} defaultValue={f.value} placeholder={f.placeholder} aria-label={f.label} style={{ minWidth: 270, maxWidth: 320 }} />;
           return (
             <span key={f.name} className="row" style={{ gap: 6, alignItems: 'center' }}>
               <label className="small" htmlFor={id}>{f.label}</label>

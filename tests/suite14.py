@@ -80,7 +80,7 @@ ga=actions(G,'guests'); ha=actions(D+'/hosts','hosts'); ra=actions(D+'/registrat
 T('guests rows: only Edit and Remove', ga and all(a and (a[0].startswith('Edit') or a[0]=='Remove') for a in ga), ga[:4])
 T('hosts rows: only Edit and Remove', all(a and (a[0].startswith('Edit') or a[0]=='Remove') for a in ha), ha[:4])
 T('registration rows: only Edit and Remove', ra and all(a and (a[0].startswith('Edit') or a[0]=='Remove') for a in ra), ra[:4])
-hf=form(ad,G,['invited_by'],lacks=('id',))
+hf=form(ad,G,['invited_by','full_name'],lacks=('id',))
 r=send(ad,G,hf,{'full_name':'Manual Guest','email':'manual.guest@example.test','status':'confirmed'}); T('manual guest added', 'Guest added' in loc(r), loc(r))
 
 # ---- Reception desk
@@ -316,7 +316,7 @@ if up_f:
 else:
     T('documents upload form found', False, '')
 
-hf=form(ad,G,['invited_by'],lacks=('id',))
+hf=form(ad,G,['invited_by','full_name'],lacks=('id',))
 send(ad,G,hf,{'full_name':'Row Test Host','email':'rowhost@example.test','side':'host','status':'confirmed'})
 send(ad,G,hf,{'full_name':'Row Test Guest','email':'rowguest@example.test','side':'guest','status':'confirmed'})
 # ---- registration/guest/host tables: Type column gone, stat cards on Registrations, read-only until Edit
@@ -389,7 +389,7 @@ T('QR pass is an image, so staff cannot read codes off the page', 'EVX1.' not in
 
 # ---- patch 19: hosts with guests in bookings, itinerary and documents; three registration statuses; compact dates; Cab/Flight/Hotel inside Itinerary
 HH=D+'/hosts'
-hf=[x for x in ad.forms(HH) if 'side' in x[1] and 'designation' in x[1] and not x[1].get('id')][0]
+hf=[x for x in ad.forms(HH) if 'side' in x[1] and 'designation' in x[1] and 'full_name' in x[1] and not x[1].get('id')][0]
 send(ad,HH,hf,{'full_name':'Host Harsh','email':'harsh.host@example.test','phone':'+91 98','company':'Eventora','designation':'Lead','status':'confirmed','side':'host'})
 tcab=ad.get(D+'/travel?view=cab').text.replace('<!-- -->','')
 T('travel picker lists hosts next to guests', 'Host Harsh (host)' in tcab and 'Choose a guest or host' in tcab)

@@ -70,6 +70,9 @@ export default async function PlatformPage({ searchParams }) {
           <label htmlFor="ret">Keep ID documents for (days after the event ends)</label>
           <input id="ret" name="document_retention_days" type="number" min="1" max="365" defaultValue={settings.document_retention_days} required />
           <p className="muted small">Applies to documents uploaded from now on. Expired documents are deleted automatically.</p>
+          <label htmlFor="bin">Keep deleted events in the Bin for (days)</label>
+          <input id="bin" name="bin_days" type="number" min="1" max="365" defaultValue={settings.bin_days} required />
+          <p className="muted small">When someone deletes an event it waits in the Bin this many days and can be restored. After that it is removed for good, with everything in it.</p>
           <div style={{ margin: '12px 0' }}>
             <label className="tog"><input type="checkbox" name="public_registration_enabled" defaultChecked={settings.public_registration_enabled === '1'} /><i /> Public registration is on (turn off to pause every event&apos;s sign-up form)</label>
           </div>

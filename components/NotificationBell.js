@@ -9,7 +9,8 @@ const POP_MAX = 6;
 
 // The bell in the top bar. It shows how many due-date reminders are new, opens a list of them, and once per browser session shows the new ones in a pop-up window.
 // `markSeen` is the server action that records that the person has seen some reminders (passed in by the page).
-// `items` come from lib/reminders.js: { key, kind ('d0' last day | 'd1' one day left), label, dueOn, title, stage, eventTitle, href, seen }.
+// `items` come from lib/reminders.js: { key, type, kind ('d0' today / last day | 'd1' tomorrow / soon), label, dueOn, title, sub, stage, eventTitle, href, seen }.
+// A task shows its stage and due date; every other reminder (the event, a trip, a meal, a document) brings its own line of detail in `sub`.
 export default function NotificationBell({ items, markSeen }) {
   const router = useRouter();
   const [, start] = useTransition();
@@ -48,7 +49,7 @@ export default function NotificationBell({ items, markSeen }) {
     const body = (
       <>
         <span className={`rem-chip ${i.kind}`}>{i.label}</span>
-        <span className="rem-main"><b>{i.title}</b><small>{i.eventTitle}{i.stage ? ` · ${i.stage}` : ''} · due {when(i.dueOn)}</small></span>
+        <span className="rem-main"><b>{i.title}</b><small>{i.sub ? i.sub : <>{i.eventTitle}{i.stage ? ` · ${i.stage}` : ''} · due {when(i.dueOn)}</>}</small></span>
         {!inPop && !i.seen ? <span className="rem-dot" aria-label="New" /> : null}
       </>
     );
@@ -62,6 +63,8 @@ export default function NotificationBell({ items, markSeen }) {
   const last = unseen.filter((i) => i.kind === 'd0');
   const soon = unseen.filter((i) => i.kind === 'd1');
   const popItems = [...last, ...soon];
+  const onlyTasks = popItems.every((i) => i.type === 'task');
+  const plural = (n, one, many) => (n === 1 ? one : many);
 
   return (
     <div className="bell-wrap" ref={wrap}>
@@ -76,7 +79,7 @@ export default function NotificationBell({ items, markSeen }) {
             {unseen.length ? <button type="button" className="linkbtn" onClick={() => mark(unseen.map((i) => i.key))}>Mark all as read</button> : null}
           </div>
           {items.length === 0 ? (
-            <p className="bell-empty">Nothing is due soon. A task shows up here one day before its due date and again on its last day.</p>
+            <p className="bell-empty">Nothing is coming up. Reminders for your tasks, the event, your travel, your meals and your documents show up here a day ahead and again on the day.</p>
           ) : (
             <ul className="rem-list">{items.map((i) => row(i, false))}</ul>
           )}
@@ -88,8 +91,10 @@ export default function NotificationBell({ items, markSeen }) {
             <div className="rem-pop-ic" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.8 6 1.8 6H4.2S6 14.1 6 9.5z" /><path d="M10 19a2.1 2.1 0 0 0 4 0" /></svg>
             </div>
-            <h3 id="rem-t">{last.length ? `${last.length} task${last.length === 1 ? ' is' : 's are'} due today` : `${soon.length} task${soon.length === 1 ? ' is' : 's are'} due tomorrow`}</h3>
-            <p>{last.length && soon.length ? `${soon.length} more ${soon.length === 1 ? 'is' : 'are'} due tomorrow.` : 'Open the plan to finish or reschedule.'}</p>
+            <h3 id="rem-t">{onlyTasks
+              ? (last.length ? `${last.length} task${last.length === 1 ? ' is' : 's are'} due today` : `${soon.length} task${soon.length === 1 ? ' is' : 's are'} due tomorrow`)
+              : (last.length ? `${last.length} ${plural(last.length, 'reminder', 'reminders')} for today` : `${soon.length} ${plural(soon.length, 'reminder', 'reminders')} for tomorrow`)}</h3>
+            <p>{last.length && soon.length ? `${soon.length} more ${soon.length === 1 ? 'is' : 'are'} coming tomorrow.` : onlyTasks ? 'Open the plan to finish or reschedule.' : 'Open one to see the details.'}</p>
             <ul className="rem-list">{popItems.slice(0, POP_MAX).map((i) => row(i, true))}</ul>
             {popItems.length > POP_MAX ? <p className="rem-more">and {popItems.length - POP_MAX} more in the bell</p> : null}
             <div className="confirm-btns">

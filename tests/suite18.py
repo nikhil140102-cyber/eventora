@@ -7,6 +7,8 @@ def T(n,c,x=''):
     else: F+=1; print('FAIL',n,str(x)[:240])
 sa=C(); sa.login('superadmin@eventora.test'); an=C()
 E='demo-summit-2027'
+# Patch 40: how many places are left shows on the public page only when the event's Details switch is on.
+sa.post(f'/admin/events/{E}',['title','status'],{'show_places':'on'})
 pg=lambda s=E: an.get(f'/e/{s}').text.replace('<!-- -->','')
 d=pg()
 # structure of the new page

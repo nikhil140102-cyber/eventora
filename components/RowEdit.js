@@ -5,7 +5,7 @@ import { Pencil } from '@/components/icons.js';
 
 // Edit button for a table row. The row's fields stay read-only in the table. Pressing the button opens a pop-up with the same
 // details; Save posts the pop-up's fields through the row's own form, Cancel (or Esc) closes it and changes nothing.
-const FIELD = 'input[form], select[form], textarea[form]';
+const FIELD = 'input[form]:not(.bulk-pick), select[form], textarea[form]'; // the tick boxes of bulk editing (.bulk-pick) stay live, they are not part of the row's pop-up
 
 export default function RowEdit({ row = 'tr' }) {
   const [open, setOpen] = useState(false);

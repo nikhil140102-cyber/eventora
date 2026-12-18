@@ -75,7 +75,7 @@ def rowpost(path,name,tab='guests',**kw):
     d={a:b for a,b in {**fl,**kw}.items() if b is not None}
     return al.s.post(B+path+'/'+tab,files={k:(None,''),**{a:(None,str(b)) for a,b in d.items()}},allow_redirects=False)
 def make_form(path,tab):
-    f=[x for x in al.forms(path+'/'+tab) if 'side' in x[1] and 'full_name' not in x[1] and 'id' not in x[1]]
+    f=[x for x in al.forms(path+'/'+tab) if 'side' in x[1] and 'full_name' not in x[1] and 'company' not in x[1] and 'id' not in x[1]]
     return f[0] if f else None
 def press(path,tab,form=None):
     f=form or make_form(path,tab)
