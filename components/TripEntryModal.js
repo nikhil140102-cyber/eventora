@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FeatureIcon, Plus } from '@/components/icons.js';
 import { MEAL_TYPES } from '@/lib/meals.js';
+import { OCCUPANCY, STATUS_LABEL } from '@/lib/bookstatus.js';
 
 // "Add" for Cab, Flight, Stay and hotel and Meals. Step 1 asks what you are adding (tick one or more); step 2 shows one set of
 // fields for each ticked kind, with one guest or host chosen once at the top. Cab, Flight and Stay need a guest or host; a meal can also be for Everyone.
@@ -83,7 +84,7 @@ export default function TripEntryModal({ action, eventId, tab = 'travel', view, 
                       <div className="modal-fields">
                         <div className="modal-field"><label htmlFor={id('day')}>Day</label><input id={id('day')} name={n('day_no')} type="number" min="1" max="60" defaultValue="1" /></div>
                         <div className="modal-field"><label htmlFor={id('meal')}>Meal</label><select id={id('meal')} name={n('meal')} defaultValue="Lunch">{MEAL_TYPES.map((m) => <option key={m}>{m}</option>)}</select></div>
-                        <div className="modal-field"><label htmlFor={id('time')}>Time</label><input id={id('time')} name={n('starts_at')} type="datetime-local" /></div>
+                        <div className="modal-field"><label htmlFor={id('time')}>Date</label><input id={id('time')} name={n('starts_at')} type="date" /></div>
                         <div className="modal-field"><label htmlFor={id('place')}>Place</label><input id={id('place')} name={n('place')} placeholder="Poolside lawn" /></div>
                         <div className="modal-field wide"><label htmlFor={id('menu')}>Menu</label><input id={id('menu')} name={n('menu')} placeholder="Welcome drink, live chaat counter, thali, dessert" /></div>
                         <div className="modal-field"><label htmlFor={id('diet')}>Dietary notes</label><input id={id('diet')} name={n('dietary')} placeholder="Jain, vegan, nut allergy..." /></div>
@@ -100,6 +101,15 @@ export default function TripEntryModal({ action, eventId, tab = 'travel', view, 
                       <div className="modal-field"><label htmlFor={id('ref')}>{c.ref}</label><input id={id('ref')} name={n('reference')} placeholder={c.rPh} /></div>
                       <div className="modal-field"><label htmlFor={id('from')}>{c.from}</label><input id={id('from')} name={n('starts_at')} type="datetime-local" /></div>
                       <div className="modal-field"><label htmlFor={id('to')}>{c.to}</label><input id={id('to')} name={n('ends_at')} type="datetime-local" /></div>
+                      {k.key === 'flight' ? (
+                        <>
+                          <div className="modal-field"><label htmlFor={id('fc')}>From city (boarding)</label><input id={id('fc')} name={n('from_place')} placeholder="Delhi" /></div>
+                          <div className="modal-field"><label htmlFor={id('tc')}>To city (arrival)</label><input id={id('tc')} name={n('to_place')} placeholder="Mumbai" /></div>
+                        </>
+                      ) : null}
+                      {k.key === 'hotel' ? (
+                        <div className="modal-field"><label htmlFor={id('occ')}>Occupancy</label><select id={id('occ')} name={n('occupancy')} defaultValue=""><option value="">Not set</option>{OCCUPANCY.map((o) => <option key={o}>{o}</option>)}</select></div>
+                      ) : null}
                       {k.key === 'cab' ? (
                         <>
                           <div className="modal-field"><label htmlFor={id('fp')}>Pick up from</label><input id={id('fp')} name={n('from_place')} placeholder="Airport, hotel..." /></div>
@@ -109,7 +119,7 @@ export default function TripEntryModal({ action, eventId, tab = 'travel', view, 
                           <div className="modal-field"><label htmlFor={id('vn')}>Vehicle number (optional)</label><input id={id('vn')} name={n('vehicle_no')} placeholder="RJ14 AB 1234" /></div>
                         </>
                       ) : null}
-                      <div className="modal-field"><label htmlFor={id('status')}>Status</label><select id={id('status')} name={n('status')} defaultValue="booked">{statuses.map((st) => <option key={st}>{st}</option>)}</select></div>
+                      <div className="modal-field"><label htmlFor={id('status')}>Status</label><select id={id('status')} name={n('status')} defaultValue="booked">{statuses.map((st) => <option key={st} value={st}>{STATUS_LABEL[st] || st}</option>)}</select></div>
                       <div className="modal-field wide"><label htmlFor={id('details')}>{c.details}</label><textarea id={id('details')} name={n('details')} style={{ minHeight: 64 }} placeholder={c.dPh} /></div>
                     </div>
                   </fieldset>

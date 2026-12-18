@@ -30,6 +30,7 @@ const TABS = [
 // [key, label, module that must be on, path under the event]
 // The Flight & hotel options page and the Cab list & quotes page are not in this menu; they open from the buttons on the Flight, Stay & hotel and Cab pages.
 const ITINERARY_MENU = [
+  ['all', 'All', ['cab', 'flight', 'hotel'], 'travel?view=all'], // every cab, flight and stay entry in one list; shown when at least two of the three are on
   ['cab', 'Cab', 'cab', 'travel?view=cab'],
   ['flight', 'Flight', 'flight', 'travel?view=flight'],
   ['hotel', 'Stay & hotel', 'hotel', 'travel?view=hotel'],
@@ -79,10 +80,10 @@ export default async function EventFrame({ event, tab = '', sp = {}, children })
     redirect(`${base}/setup?error=${encodeURIComponent(tab === 'meals' ? 'Meals is switched off for this event. Turn it on below to use it in the Itinerary tab.' : 'Cab, Flight and Hotel are switched off for this event. Turn on the one you need below to use it in the Itinerary tab.')}`);
   }
   const inItinerary = tab === 'itinerary' || Boolean(SUB_PAGES[tab]);
-  const menu = ITINERARY_MENU.filter(([, , f, path]) => features.has(f) && (['itinerary', 'meals'].includes(path) ? shown.has('itinerary.manage') : shown.has('travel.manage')));
+  const menu = ITINERARY_MENU.filter(([, , f, path]) => (Array.isArray(f) ? f.filter((x) => features.has(x)).length > 1 : features.has(f)) && (['itinerary', 'meals'].includes(path) ? shown.has('itinerary.manage') : shown.has('travel.manage')));
   const firstBooking = ['cab', 'flight', 'hotel'].find((k) => features.has(k)) || 'cab';
   const landing = ['cab', 'flight', 'hotel'].some((k) => features.has(k)) && shown.has('travel.manage') ? `travel?view=${firstBooking}` : features.has('itinerary') || !features.has('meals') ? 'itinerary' : 'meals';
-  const activeMenu = tab === 'itinerary' ? 'schedule' : tab === 'meals' ? 'meals' : tab === 'travel' ? (['cab', 'flight', 'hotel'].includes(sp.view) ? sp.view : firstBooking) : tab === 'hotel' ? 'options' : tab === 'cab' ? 'cabs' : '';
+  const activeMenu = tab === 'itinerary' ? 'schedule' : tab === 'meals' ? 'meals' : tab === 'travel' ? (['all', 'cab', 'flight', 'hotel'].includes(sp.view) ? sp.view : firstBooking) : tab === 'hotel' ? 'options' : tab === 'cab' ? 'cabs' : '';
   return (
     <Dash active={`event:${event.slug}`}>
       <PageHead

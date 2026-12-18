@@ -92,10 +92,10 @@ export default async function MealsTab({ params, searchParams }) {
             { label: 'Download CSV', href: `${base}/itinerary-export?${mealQuery(f, { section: 'meals', format: 'csv' })}` },
             { label: 'Full itinerary (Excel)', href: `${base}/itinerary-export?section=all&format=xlsx` },
           ]}
-          note="The file holds exactly the meals listed below, with the filters above. Meals with no time are left out when you pick dates. The Excel file also has a Food preferences sheet for the caterer: what each guest eats and any allergy."
+          note="The file holds exactly the meals listed below, with the filters above. Meals with no date are left out when you pick dates. The Excel file also has a Food preferences sheet for the caterer: what each guest eats and any allergy."
         />
         <table className="tbl-pad fit-c sticky-first wide-tbl">
-          <thead><tr><th>Day</th><th>Meal</th><th>For</th><th>Time</th><th>Place</th><th>Menu</th><th>Dietary notes</th><th>Expected</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Day</th><th>Meal</th><th>For</th><th>Date</th><th>Place</th><th>Menu</th><th>Dietary notes</th><th>Expected</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {meals.map((m) => {
               const fid = `m-${m.id}`;
@@ -104,7 +104,7 @@ export default async function MealsTab({ params, searchParams }) {
                   <td><input form={fid} name="day_no" type="number" min="1" max="60" defaultValue={m.day_no} style={{ width: 70 }} /></td>
                   <td>{mealSelect(fid, m.meal)}</td>
                   <td>{forSelect(fid, m)}</td>
-                  <td><input form={fid} name="starts_at" type="datetime-local" min={minFromEvent(e.starts_at, toInput(m.starts_at))} defaultValue={toInput(m.starts_at)} /></td>
+                  <td><input form={fid} name="starts_at" type="date" min={(minFromEvent(e.starts_at, toInput(m.starts_at)) || '').slice(0, 10) || undefined} defaultValue={toInput(m.starts_at).slice(0, 10)} /></td>
                   <td><input form={fid} name="place" defaultValue={m.place} /></td>
                   <td style={{ minWidth: 240 }}><input form={fid} name="menu" defaultValue={m.menu} /></td>
                   <td><input form={fid} name="dietary" defaultValue={m.dietary} placeholder="Jain, vegan, nut allergy..." /></td>
@@ -129,7 +129,7 @@ export default async function MealsTab({ params, searchParams }) {
           <div><label htmlFor="m_for">For (guest, host or everyone)</label>
             <select id="m_for" name="guest_id" defaultValue="all"><option value="all">Everyone (the whole event)</option>{people.map((p) => <option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
           </div>
-          <div><label htmlFor="m_time">Time</label><input id="m_time" name="starts_at" type="datetime-local" min={minFromEvent(e.starts_at)} /></div>
+          <div><label htmlFor="m_time">Date</label><input id="m_time" name="starts_at" type="date" min={(minFromEvent(e.starts_at) || '').slice(0, 10) || undefined} /></div>
           <div><label htmlFor="m_place">Place</label><input id="m_place" name="place" placeholder="Poolside lawn" /></div>
           <div className="span-2"><label htmlFor="m_menu">Menu</label><input id="m_menu" name="menu" placeholder="Welcome drink, live chaat counter, thali, dessert" /></div>
           <div><label htmlFor="m_diet">Dietary notes</label><input id="m_diet" name="dietary" /></div>

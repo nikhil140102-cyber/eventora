@@ -5,7 +5,7 @@ import { db } from '@/lib/db.js';
 import { guard } from '@/lib/guard.js';
 import { fromInput, isUuid } from '@/lib/format.js';
 import { audit } from '@/lib/audit.js';
-import { MEAL_TYPES } from '@/lib/meals.js';
+import { MEAL_TYPES, mealStart } from '@/lib/meals.js';
 import { mealFor } from '@/lib/eventtools.js';
 
 // Meals and Stalls: the two modules Eventora adds to Eventora. Both use the existing "itinerary.manage" permission.
@@ -31,7 +31,7 @@ const back = (e, tab, params = {}) => {
 const mealVals = (f) => [
   Math.min(60, Math.max(1, optInt(str(f, 'day_no')) || 1)),
   MEALS.includes(str(f, 'meal')) ? str(f, 'meal') : 'Lunch',
-  fromInput(str(f, 'starts_at')),
+  mealStart(fromInput, str(f, 'starts_at')),
   str(f, 'place').slice(0, 160),
   str(f, 'menu').slice(0, 1000),
   str(f, 'dietary').slice(0, 500),

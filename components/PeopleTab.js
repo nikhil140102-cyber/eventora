@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
+import { Badge } from '@/components/ui.js';
 import Act from '@/components/Act.js';
 import RowEdit from '@/components/RowEdit.js';
 import ImportBox from '@/components/ImportBox.js';
@@ -42,6 +44,20 @@ function LoginCell({ g, u, fid, manage, canReg, canPw }) {
   );
 }
 
+// The Travel and Hotel columns: what the team (or the client's board) has entered for this person in the Itinerary, read live so the two never disagree.
+// Without the travel permission only the status shows; with it the route or hotel and a link to the entries.
+function TripCell({ list, kind, canSee, href }) {
+  if (!list.length) return <td className="trip-cell"><span className="muted small">Not added</span></td>;
+  const text = (b) => (kind === 'flight' ? [b.from_place || b.to_place ? `${b.from_place || '–'} to ${b.to_place || '–'}` : '', b.provider].filter(Boolean).join(' · ') : [b.provider, b.occupancy].filter(Boolean).join(' · '));
+  return (
+    <td className="trip-cell">
+      {list.slice(0, 2).map((b) => (<div key={b.id} className="trip-one"><Badge>{b.status}</Badge>{canSee && text(b) ? <span className="sub">{text(b)}</span> : null}</div>))}
+      {list.length > 2 ? <div className="muted xs">+{list.length - 2} more</div> : null}
+      {canSee ? <Link className="xs" href={href}>Open</Link> : null}
+    </td>
+  );
+}
+
 // Shared by the Guests tab (side="guest") and the Hosts tab (side="host"): same table, same actions, filtered by type.
 export default async function PeopleTab({ params, searchParams, side = 'guest' }) {
   const isHost = side === 'host';
@@ -69,6 +85,22 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
   const extra = await extraQuestions(e.id);
   // Food preference and allergy notes belong to the Meals module: they show here only while Meals is on for the event.
   const mealsOn = (await eventFeatures(e.id)).has('meals');
+  // Travel, Hotel and Meals columns: flights and stays entered for each person, and how many meals are planned for them.
+  const canTravel = await can(user.id, 'travel.manage', e.id);
+  const canMeals = await can(user.id, 'itinerary.manage', e.id);
+  const emails = [...new Set(guests.map((g) => String(g.email || '').trim().toLowerCase()).filter(Boolean))];
+  const [trips, mealCounts, mailUsers] = await Promise.all([
+    db.rows(`select id, guest_id, user_id, kind, status, provider, from_place, to_place, occupancy from travel_bookings where event_id = $1 and kind in ('flight','hotel') order by starts_at nulls last, created_at`, [e.id]),
+    db.rows('select guest_id, count(*)::int as n from event_meals where event_id = $1 group by guest_id', [e.id]),
+    emails.length ? db.rows('select id, lower(email) as email from users where lower(email) = any($1::text[])', [emails]) : [],
+  ]);
+  const userOf = new Map(mailUsers.map((u) => [u.email, u.id]));
+  const mealsFor = new Map(mealCounts.map((m) => [m.guest_id, m.n]));
+  const tripsOf = (g, kind) => {
+    const uid = userOf.get(String(g.email || '').trim().toLowerCase());
+    return trips.filter((b) => b.kind === kind && (b.guest_id === g.id || (!b.guest_id && uid && b.user_id === uid)));
+  };
+  const nameQ = (g) => encodeURIComponent(g.full_name);
   const count = (f) => guests.filter(f).length;
   const stats = isHost ? [
     ['Hosts', guests.length],
@@ -91,7 +123,7 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
       <div className="card tight">
         <div className="toolbar"><b>{isHost ? 'Host list' : 'Guest list'}</b><span className="muted small">{isHost ? `${guests.length} ${guests.length === 1 ? 'host' : 'hosts'} from your side.` : `${guests.length} invited guests. Registered attendees are added to the attendee guest list automatically.`}</span><a className="btn small secondary" style={{ marginTop: 0, marginLeft: 'auto' }} href={`/admin/events/${e.slug}/passes?side=${side}`}>Check-in passes (QR)</a>{isHost ? null : <a className="btn small" style={{ marginTop: 0 }} href={`/admin/events/${e.slug}/boards`}>Guest boards (login)</a>}</div>
         <div className="scroll-x"><table className={`tbl-pad guest-tbl sticky-first wide-tbl${extra.length ? ' has-extra' : ''}`}>
-          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th><th>Travel</th><th>Hotel</th><th>Meals</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {guests.map((g) => {
               const fid = `g-${g.id}`;
@@ -104,6 +136,16 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
                   <td><input form={fid} name="designation" defaultValue={g.designation} disabled={!manage} /></td>
                   <td><input form={fid} name="invited_by" defaultValue={g.invited_by} disabled={!manage} /></td>
                   <td><input form={fid} name="needs_cab" type="checkbox" defaultChecked={g.needs_cab} disabled={!manage} aria-label="Needs a cab" /></td>
+                  <TripCell list={tripsOf(g, 'flight')} kind="flight" canSee={canTravel} href={`/admin/events/${e.slug}/travel?view=flight&q=${nameQ(g)}`} />
+                  <TripCell list={tripsOf(g, 'hotel')} kind="hotel" canSee={canTravel} href={`/admin/events/${e.slug}/travel?view=hotel&q=${nameQ(g)}`} />
+                  <td className="trip-cell">
+                    {(() => {
+                      const mine = mealsFor.get(g.id) || 0;
+                      const total = (mealsFor.get(null) || 0) + mine;
+                      if (!total) return <span className="muted small">Not added</span>;
+                      return <><span className="small">{total} {total === 1 ? 'meal' : 'meals'}</span>{mine ? <span className="sub">{mine} just for {isHost ? 'this host' : 'this guest'}</span> : null}{canMeals ? <Link className="xs" href={`/admin/events/${e.slug}/meals?q=${nameQ(g)}`}>Open</Link> : null}</>;
+                    })()}
+                  </td>
                   {mealsOn ? (
                     <>
                       <td><select form={fid} name="diet" defaultValue={g.diet || ''} disabled={!manage} aria-label="Food preference"><option value="">Not told</option><option value="veg">Veg</option><option value="nonveg">Non-veg</option></select></td>

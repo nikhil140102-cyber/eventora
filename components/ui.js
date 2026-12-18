@@ -34,13 +34,14 @@ const TONES = {
   delayed: 'amber',
   changed: 'amber',
   booked: 'green',
+  not_booked: 'amber',
   disabled: 'red',
   failed: 'red',
 };
 
 export function Badge({ children, tone }) {
   const t = tone || TONES[String(children).toLowerCase()] || 'grey';
-  const label = ({ pending: 'Pending review', waitlisted: 'Pending review' })[String(children).toLowerCase()] || children;
+  const label = ({ pending: 'Pending review', waitlisted: 'Pending review', not_booked: 'Not booked' })[String(children).toLowerCase()] || children;
   return <span className={`badge ${t}`}>{label}</span>;
 }
 

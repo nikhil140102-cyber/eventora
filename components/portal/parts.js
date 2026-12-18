@@ -14,7 +14,7 @@ const ICON_OF = { session: 'cal', flight: 'plane', cab: 'car', pickup: 'car', tr
 export const iconOf = (type) => ICON_OF[type] || 'cal';
 
 const statusTone = (s) => (s === 'booked' ? 'ok' : s === 'cancelled' ? 'bad' : 'warn');
-const statusText = (s) => ({ booked: 'Booked', cancelled: 'Cancelled', delayed: 'delayed', changed: 'changed' })[s] || s;
+const statusText = (s) => ({ booked: 'Booked', not_booked: 'Not booked yet', cancelled: 'Cancelled', delayed: 'delayed', changed: 'changed' })[s] || s;
 
 // Call and WhatsApp buttons. Each one only appears when there is a number to use.
 export function CallButtons({ phone, whatsapp, name, big = false, copy = false }) {

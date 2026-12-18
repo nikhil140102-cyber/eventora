@@ -117,7 +117,7 @@ early=[m for m in re.findall(r'<input[^>]*type="datetime-local"[^>]*>',it) if f'
 T('a saved item from before the start has no minimum on its own box, so it can still be saved', early and all('min=' not in m for m in early), early)
 me=clean(sa.get(f'/admin/events/{E}/meals').text)
 mm=re.findall(r'<input[^>]*id="m_time"[^>]*>',me)
-T('Meals add form: the time starts at the event start day', mm and f'min="{day(40)}T00:00"' in mm[0], mm)
+T('Meals add form: the date starts at the event start day (a date, no time)', mm and f'min="{day(40)}"' in mm[0] and 'type="date"' in mm[0], mm)
 # an event without a start date offers every date
 slug2,loc=new_event('Undated Event',days=40,end_days=None);
 if slug2:

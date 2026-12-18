@@ -9,7 +9,8 @@ import { fromInput, isUuid } from '@/lib/format.js';
 import { backTo, eventById, groupOf, httpUrl, optNum, pickPerson, registeredUser } from '@/lib/eventtools.js';
 import { FEATURES, KINDS, eventFeatures, kindOtherFrom, presetFor, writeFeatures } from '@/lib/features.js';
 import { enableMealQuestions } from '@/lib/formfields.js';
-import { MEAL_TYPES } from '@/lib/meals.js';
+import { MEAL_TYPES, mealStart } from '@/lib/meals.js';
+import { BOOKING_STATUS, OCCUPANCY } from '@/lib/bookstatus.js';
 import { getOrg } from '@/lib/permissions.js';
 import { templateFromEvent } from '@/lib/templates.js';
 
@@ -239,8 +240,11 @@ export async function deleteItineraryItem(formData) {
 
 const BOOKING_KINDS = ['flight', 'hotel', 'cab', 'other'];
 const CAB_COLS = ['from_place', 'to_place', 'driver_name', 'driver_phone', 'vehicle_no'];
-const cabVals = (formData, kind) => CAB_COLS.map((c) => (kind === 'cab' ? str(formData, c).slice(0, 200) : ''));
-const BOOKING_STATUS = ['booked', 'changed', 'delayed', 'cancelled'];
+// A cab keeps all five; a flight keeps only its From and To city (in the same two columns); a stay keeps none.
+const keepsCol = (kind, c) => kind === 'cab' || (kind === 'flight' && (c === 'from_place' || c === 'to_place'));
+const cabVals = (formData, kind) => CAB_COLS.map((c) => (keepsCol(kind, c) ? str(formData, c).slice(0, 200) : ''));
+// The room occupancy only means something for a stay.
+const occVal = (v, kind) => (kind === 'hotel' && OCCUPANCY.includes(v) ? v : '');
 
 export async function addBooking(formData) {
   const e = await eventById(str(formData, 'event_id'));
@@ -250,8 +254,8 @@ export async function addBooking(formData) {
   if (!u || !BOOKING_KINDS.includes(kind)) redirect(bk(e, formData, 'travel', { error: 'Choose a guest or host and the kind of booking.' }));
   const status = BOOKING_STATUS.includes(str(formData, 'status')) ? str(formData, 'status') : 'booked';
   await db.query(
-    `insert into travel_bookings (event_id, user_id, kind, provider, reference, details, starts_at, ends_at, status, from_place, to_place, driver_name, driver_phone, vehicle_no, guest_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-    [e.id, u.user_id, kind, str(formData, 'provider'), str(formData, 'reference'), str(formData, 'details'), fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, ...cabVals(formData, kind), u.guest_id]
+    `insert into travel_bookings (event_id, user_id, kind, provider, reference, details, starts_at, ends_at, status, from_place, to_place, driver_name, driver_phone, vehicle_no, guest_id, occupancy) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    [e.id, u.user_id, kind, str(formData, 'provider'), str(formData, 'reference'), str(formData, 'details'), fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, ...cabVals(formData, kind), u.guest_id, occVal(str(formData, 'occupancy'), kind)]
   );
   redirect(bk(e, formData, 'travel', { notice: `${kind === 'cab' ? 'Cab' : kind === 'flight' ? 'Flight' : kind === 'hotel' ? 'Hotel' : 'Booking'} added for ${u.name}.`, view: kind }));
 }
@@ -278,10 +282,10 @@ export async function addTripEntries(formData) {
   await db.tx(async (t) => {
     for (const k of kinds) {
       const status = BOOKING_STATUS.includes(get(k, 'status')) ? get(k, 'status') : 'booked';
-      const cab = CAB_COLS.map((c) => (k === 'cab' ? get(k, c).slice(0, 200) : ''));
+      const cab = CAB_COLS.map((c) => (keepsCol(k, c) ? get(k, c).slice(0, 200) : ''));
       await t.query(
-        `insert into travel_bookings (event_id, user_id, kind, provider, reference, details, starts_at, ends_at, status, from_place, to_place, driver_name, driver_phone, vehicle_no, guest_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [e.id, u.user_id, k, get(k, 'provider'), get(k, 'reference'), get(k, 'details'), fromInput(get(k, 'starts_at')), fromInput(get(k, 'ends_at')), status, ...cab, u.guest_id]
+        `insert into travel_bookings (event_id, user_id, kind, provider, reference, details, starts_at, ends_at, status, from_place, to_place, driver_name, driver_phone, vehicle_no, guest_id, occupancy) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [e.id, u.user_id, k, get(k, 'provider'), get(k, 'reference'), get(k, 'details'), fromInput(get(k, 'starts_at')), fromInput(get(k, 'ends_at')), status, ...cab, u.guest_id, occVal(get(k, 'occupancy'), k)]
       );
     }
     if (withMeals) {
@@ -290,7 +294,7 @@ export async function addTripEntries(formData) {
       await t.query(
         `insert into event_meals (event_id, day_no, meal, starts_at, place, menu, dietary, expected, position, guest_id)
          values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(position),0)+1 from event_meals where event_id=$1),$9)`,
-        [e.id, day, meal, fromInput(get('meals', 'starts_at')), get('meals', 'place').slice(0, 160), get('meals', 'menu').slice(0, 1000), get('meals', 'dietary').slice(0, 500), optNum(get('meals', 'expected')) ?? (u ? 1 : null), u ? u.guest_id : null]
+        [e.id, day, meal, mealStart(fromInput, get('meals', 'starts_at')), get('meals', 'place').slice(0, 160), get('meals', 'menu').slice(0, 1000), get('meals', 'dietary').slice(0, 500), optNum(get('meals', 'expected')) ?? (u ? 1 : null), u ? u.guest_id : null]
       );
     }
   });
@@ -311,8 +315,8 @@ export async function updateBooking(formData) {
   const status = str(formData, 'status');
   if (!isUuid(id) || !BOOKING_KINDS.includes(kind) || !BOOKING_STATUS.includes(status)) redirect(bk(e, formData, 'travel', { error: 'Please check the booking.' }));
   await db.query(
-    `update travel_bookings set kind=$3, provider=$4, reference=$5, details=$6, starts_at=$7, ends_at=$8, status=$9, from_place=$10, to_place=$11, driver_name=$12, driver_phone=$13, vehicle_no=$14, updated_at=now() where id=$1 and event_id=$2`,
-    [id, e.id, kind, str(formData, 'provider'), str(formData, 'reference'), str(formData, 'details'), fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, ...cabVals(formData, kind)]
+    `update travel_bookings set kind=$3, provider=$4, reference=$5, details=$6, starts_at=$7, ends_at=$8, status=$9, from_place=$10, to_place=$11, driver_name=$12, driver_phone=$13, vehicle_no=$14, occupancy=$15, updated_at=now() where id=$1 and event_id=$2`,
+    [id, e.id, kind, str(formData, 'provider'), str(formData, 'reference'), str(formData, 'details'), fromInput(str(formData, 'starts_at')), fromInput(str(formData, 'ends_at')), status, ...cabVals(formData, kind), occVal(str(formData, 'occupancy'), kind)]
   );
   redirect(bk(e, formData, 'travel', { notice: 'Booking saved.', view: kind }));
 }

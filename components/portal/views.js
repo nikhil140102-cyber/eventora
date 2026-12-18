@@ -264,7 +264,7 @@ export function MealsTab({ d }) {
           <div className="pt-tl pt-tl-big">
             {meals.filter((m) => m.day_no === n).map((m) => (
               <div key={m.id} className="pt-tli pt-ros">
-                <div className="pt-tt">{m.starts_at ? timeOnly(m.starts_at, tz) : ''}</div>
+                <div className="pt-tt" />
                 <span className="pt-tdot"><Ico n="fork" size={16} sw={2} /></span>
                 <div className="pt-tc">
                   <div className="pt-tc-h"><b>{m.meal}</b></div>
