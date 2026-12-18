@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/auth.js';
 import { db } from '@/lib/db.js';
 import { eventScope, userPermissions, can, orgWide } from '@/lib/permissions.js';
 import { fmtDay, fmtTime } from '@/lib/format.js';
-import { ACCEPT, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, SORTS } from '@/lib/media.js';
+import { ACCEPT, CHUNK_BYTES, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, SORTS } from '@/lib/media.js';
 import { deleteMedia } from '@/app/actions/media.js';
 
 export const dynamic = 'force-dynamic';
@@ -79,7 +79,7 @@ export default async function PhotographerPage({ searchParams }) {
         </div></div>
       ) : (
         <>
-          <MediaUploader key={filter} events={events.map((x) => ({ id: x.id, title: x.title }))} defaultEventId={ev?.id || ''} accept={ACCEPT} maxPhotoMb={MAX_PHOTO_BYTES / 1048576} maxVideoMb={MAX_VIDEO_BYTES / 1048576} />
+          <MediaUploader key={filter} events={events.map((x) => ({ id: x.id, title: x.title }))} defaultEventId={ev?.id || ''} accept={ACCEPT} maxPhotoMb={MAX_PHOTO_BYTES / 1048576} maxVideoMb={MAX_VIDEO_BYTES / 1048576} chunkBytes={CHUNK_BYTES} />
           {events.length <= MAX_CHIPS ? (
             <nav className="media-events" aria-label="Filter by event">
               {events.length > 1 ? <a className={`media-ev${filter === 'all' ? ' on' : ''}`} href={here({ event: 'all' })} aria-current={filter === 'all' ? 'true' : undefined}>All events <span>{allCount}</span></a> : null}

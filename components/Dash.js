@@ -3,6 +3,9 @@ import Logo from '@/components/Logo.js';
 import MobileNav from '@/components/MobileNav.js';
 import SideToggle from '@/components/SideToggle.js';
 import ThemeToggle from '@/components/ThemeToggle.js';
+import NotificationBell from '@/components/NotificationBell.js';
+import { remindersFor } from '@/lib/reminders.js';
+import { markRemindersSeen } from '@/app/actions/reminders.js';
 import { requireUser } from '@/lib/auth.js';
 import { clientFilter, eventScope, isPlatformUser, orgWide, userPermissions, userRoles } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
@@ -73,6 +76,9 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
 
   const clientNames = !platform && myClients && myClients.length ? (await db.rows('select name from clients where id = any($1::uuid[]) order by lower(name)', [myClients])).map((c) => c.name) : [];
   const clientLabel = !platform && myClients === null ? 'All clients' : clientNames.length > 2 ? `${clientNames.slice(0, 2).join(', ')} +${clientNames.length - 2}` : clientNames.join(', ');
+  // Due-date reminders for the bell. A problem here must never take the page down.
+  let reminders = [];
+  try { reminders = await remindersFor(user.id); } catch (err) { console.error('reminders failed', err); }
   const roleName = roles.length ? [...new Set(roles.map((r) => r.name))].join(', ') : 'Member';
   const initials = (user.full_name || user.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
@@ -158,9 +164,7 @@ export default async function Dash({ active, children, portalNav, crumb, topExtr
           ) : crumb ? <div className="top-crumb">{crumb}</div> : <div style={{ flex: 1 }} />}
           {crumb ? <div style={{ flex: 1 }} /> : null}
           {topExtra}
-          <button type="button" className="bell-btn" aria-label="Notifications" title="Notifications">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.8 6 1.8 6H4.2S6 14.1 6 9.5z" /><path d="M10 19a2.1 2.1 0 0 0 4 0" /></svg>
-          </button>
+          <NotificationBell items={reminders} markSeen={markRemindersSeen} />
           <ThemeToggle />
           <span className="badge indigo">{roleName}</span>
         </div>

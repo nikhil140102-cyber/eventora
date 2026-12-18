@@ -220,7 +220,7 @@ gid,gname=opts[0]; gid2,gname2=opts[1]
 addm=lambda data: post_form(sa,MP,pick(sa,lambda f:'menu' in f[1] and 'guest_id' in f[1] and 'id' not in f[1],MP),data)
 r=addm({'meal':'Dinner','menu':'Chef special QA','guest_id':gid}); T('add a meal for one guest', 'Meal added for' in sa.loc(r), sa.loc(r))
 mr=lambda menu: rows(sa,MP,lambda f:f[1].get('menu')==menu)
-m1=mr('Chef special QA'); T('the meal row says who it is for, and counts one plate', m1 and m1[0][1].get('guest_id')==gid and m1[0][1].get('expected')=='1', m1 and m1[0][1])
+m1=mr('Chef special QA'); T('the meal row says who it is for, and has no Expected box', m1 and m1[0][1].get('guest_id')==gid and 'expected' not in m1[0][1], m1 and m1[0][1])
 r=addm({'meal':'Lunch','menu':'For all QA','guest_id':'all'}); m2=mr('For all QA'); T('add a meal for Everyone', m2 and m2[0][1].get('guest_id')=='all' and 'Meal added.' in sa.loc(r), (sa.loc(r), m2 and m2[0][1]))
 r=addm({'meal':'Lunch','menu':'Forged QA','guest_id':'00000000-0000-0000-0000-000000000000'}); T('a guest that is not on the list is refused', 'Choose a guest or host from the list' in sa.loc(r) and not mr('Forged QA'), sa.loc(r))
 r=post_form(sa,MP,m1[0],{'guest_id':gid2}); m1=mr('Chef special QA'); T('change who a meal is for', m1 and m1[0][1].get('guest_id')==gid2, m1 and m1[0][1])
@@ -248,7 +248,7 @@ if tf:
     tvt=ad.get(E_).text.replace('<!-- -->','')
     T('the dialog always has a guest picker', 'id="trip-guest"' in tvt and re.search(r'<select id="trip-guest"[^>]*required',tvt) is not None, '')
     r=post_trip(['meals'],{'guest_id':gid,'meals__meal':'Dinner','meals__menu':'Dialog guest QA'}); T('Meals alone for one guest saves and names them', 'Meal added for' in ad.loc(r) and '/meals' in ad.loc(r), ad.loc(r))
-    m3=mr('Dialog guest QA'); T('it is saved for that guest, one plate', m3 and m3[0][1].get('guest_id')==gid and m3[0][1].get('expected')=='1', m3 and m3[0][1])
+    m3=mr('Dialog guest QA'); T('it is saved for that guest', m3 and m3[0][1].get('guest_id')==gid, m3 and m3[0][1])
     r=post_trip(['cab','meals'],{'guest_id':gid2,'cab__provider':'Z Cabs','meals__menu':'Dialog combo QA'}); m4=mr('Dialog combo QA'); T('a meal ticked with a cab goes to the same guest', 'added for' in ad.loc(r) and m4 and m4[0][1].get('guest_id')==gid2, (ad.loc(r), m4 and m4[0][1]))
     r=post_trip(['meals'],{'guest_id':'00000000-0000-0000-0000-000000000000','meals__menu':'Dialog bad QA'}); T('an unknown guest is refused', 'Choose the guest or host' in ad.loc(r) and not mr('Dialog bad QA'), ad.loc(r))
 # other roles cannot add a meal

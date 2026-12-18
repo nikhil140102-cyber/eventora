@@ -35,7 +35,6 @@ const mealVals = (f) => [
   str(f, 'place').slice(0, 160),
   str(f, 'menu').slice(0, 1000),
   str(f, 'dietary').slice(0, 500),
-  optInt(str(f, 'expected')),
 ];
 
 export async function addMeal(formData) {
@@ -44,10 +43,9 @@ export async function addMeal(formData) {
   const who = await mealFor(e.id, formData);
   if (who.bad) redirect(back(e, 'meals', { error: 'Choose a guest or host from the list, or Everyone.' }));
   const v = mealVals(formData);
-  if (who.id && v[6] == null) v[6] = 1; // a meal for one person is one plate
   await db.query(
-    `insert into event_meals (event_id, day_no, meal, starts_at, place, menu, dietary, expected, position, guest_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(position),0)+1 from event_meals where event_id=$1),$9)`,
+    `insert into event_meals (event_id, day_no, meal, starts_at, place, menu, dietary, position, guest_id)
+     values ($1,$2,$3,$4,$5,$6,$7,(select coalesce(max(position),0)+1 from event_meals where event_id=$1),$8)`,
     [e.id, ...v, who.id]
   );
   await audit(db, user.id, 'meal.added', 'event', e.id, {});
@@ -62,7 +60,7 @@ export async function updateMeal(formData) {
   const who = await mealFor(e.id, formData);
   if (who.bad) redirect(back(e, 'meals', { error: 'Choose a guest or host from the list, or Everyone.' }));
   await db.query(
-    `update event_meals set day_no=$3, meal=$4, starts_at=$5, place=$6, menu=$7, dietary=$8, expected=$9, guest_id=$10 where id=$1 and event_id=$2`,
+    `update event_meals set day_no=$3, meal=$4, starts_at=$5, place=$6, menu=$7, dietary=$8, guest_id=$9 where id=$1 and event_id=$2`,
     [id, e.id, ...mealVals(formData), who.id]
   );
   redirect(back(e, 'meals', { notice: 'Meal saved.' }));

@@ -7,12 +7,14 @@ import { guard, str, url } from '@/lib/guard.js';
 import { requireUser } from '@/lib/auth.js';
 import { can } from '@/lib/permissions.js';
 import { audit } from '@/lib/audit.js';
-import { isUuid } from '@/lib/format.js';
+import { isEmail, isUuid } from '@/lib/format.js';
 import { eventFeatures } from '@/lib/features.js';
 import { getSetting } from '@/lib/settings.js';
 import { DOC_LABEL, MAX_DOC_BYTES, isPhotoId, kindFor, purgeExpiredDocuments, seal, slotOf, sniff } from '@/lib/docstore.js';
 import { autoFindFace, cleanFace, cleanName, isImageMime } from '@/lib/deskview.js';
 import { backTo, eventById, eventGuest } from '@/lib/eventtools.js';
+import { drainQueue, drainText, getMail, mailBudget, render, sendEmail } from '@/lib/mail.js';
+import { baseVars } from '@/lib/bulksend.js';
 
 // Every export here is callable from the browser, so each one checks its own permission.
 
@@ -206,4 +208,42 @@ export async function searchDeskFace(formData) {
   const found = isImageMime(d.mime) ? await autoFindFace(d.id, 25000) : null;
   await audit(db, user.id, 'document.desk_marked', 'event', d.event_id, { document: d.id, source: 'auto', found: !!found });
   redirect(back(found ? { notice: 'A face was found. Check the box below and adjust it if needed.' } : { error: 'No face could be found on this document. Draw the box by hand.' }));
+}
+
+// The Documents tab: email the "please upload your ID" reminder to the people ticked in the list (or to the one whose Email button was pressed).
+// The wording is the "documents reminder" sample (it can be changed on the Emails page). Needs the Email permission as well as Documents.
+const REMINDER_FALLBACK = {
+  subject: 'Please upload your ID for {{event}}',
+  body: 'Hi {{name}},\n\nSo that the hotel can check you in quickly, please upload a scan or photo of your ID in your event page:\n{{login_url}}\n\nEventora',
+};
+export async function sendDocumentReminders(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('document.review', e.id);
+  const back = (p) => backTo(e, formData, p, 'documents');
+  if (!(await can(actor.id, 'email.send', e.id))) redirect(back({ error: 'You do not have permission to send emails for this event.' }));
+  const ids = [...new Set(formData.getAll('guest_id').map(String).filter(isUuid))];
+  if (!ids.length) redirect(back({ error: 'Tick at least one person first.' }));
+  if (ids.length > 500) redirect(back({ error: 'Please pick at most 500 people at a time.' }));
+  const people = await db.rows(`select id, full_name, email, company, status from guests where event_id = $1 and id = any($2::uuid[]) order by full_name`, [e.id, ids]);
+  const reachable = people.filter((p) => isEmail(String(p.email || '').trim()));
+  const noEmail = ids.length - reachable.length;
+  if (!reachable.length) redirect(back({ error: ids.length === 1 ? 'This person has no email address, so there is nobody to email.' : 'None of the people you ticked has an email address.' }));
+  const t = (await db.one(`select subject, body from email_templates where key = 'bulk_documents_reminder'`)) || REMINDER_FALLBACK;
+  const base = baseVars(e);
+  const startedAt = Date.now();
+  for (const p of reachable) {
+    const email = String(p.email).trim().toLowerCase();
+    const vars = { ...base, name: p.full_name || 'there', email, company: p.company || '', status: p.status || '' };
+    await sendEmail({ to: email, subject: render(t.subject, vars), body: render(t.body, vars), templateKey: 'bulk', eventId: e.id, defer: true });
+  }
+  const skippedBit = noEmail ? ` ${noEmail} ${noEmail === 1 ? 'person has' : 'people have'} no email address and ${noEmail === 1 ? 'was' : 'were'} skipped.` : '';
+  if (!(await getMail()).on) {
+    await audit(db, actor.id, 'email.document_reminder', 'event', e.id, { people: reachable.length, sent: 0 });
+    redirect(back({ notice: `Saved ${reachable.length} reminder${reachable.length === 1 ? '' : 's'}. Nothing was sent because no mail service is set up yet (see Admin > Emails).${skippedBit}` }));
+  }
+  const drain = await drainQueue({ eventId: e.id, deadline: startedAt + mailBudget() });
+  await audit(db, actor.id, 'email.document_reminder', 'event', e.id, { people: reachable.length, sent: drain.sent, failed: drain.failed, waiting: drain.left });
+  const all = drain.sent === reachable.length && !drain.failed && !drain.left;
+  const who = reachable.length === 1 ? (reachable[0].full_name || reachable[0].email) : `${reachable.length} people`;
+  redirect(back(all ? { notice: `Reminder sent to ${who}.${skippedBit}` } : { notice: `${drainText(drain)}${skippedBit}` }));
 }

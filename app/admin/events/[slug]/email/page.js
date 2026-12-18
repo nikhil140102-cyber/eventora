@@ -7,6 +7,9 @@ import { fmt } from '@/lib/format.js';
 import { getMail, queueCounts } from '@/lib/mail.js';
 import { GROUP_LABEL, dayShift, todayIn, ymdOf } from '@/lib/bulksend.js';
 import { PLAN_HELP } from '@/lib/guestplan.js';
+import EmailAttachments from '@/components/EmailAttachments.js';
+import { ATTACH_ACCEPT, ATTACH_MAX_FILE, ATTACH_MAX_FILES, ATTACH_MAX_TOTAL } from '@/lib/attachments.js';
+import { CHUNK_BYTES } from '@/lib/media.js';
 
 export const dynamic = 'force-dynamic';
 // Sending a few hundred emails takes a while. This is the longest Vercel's free plan allows.
@@ -50,7 +53,7 @@ export default async function EmailTab({ params, searchParams }) {
     db.one(`select count(*)::int as n from guests where event_id = $1 and side = 'host' and btrim(email) <> ''`, [e.id]),
     queueCounts(e.id),
     db.rows(`select id, to_email, subject, error, created_at from email_log where event_id = $1 and status = 'failed' and created_at > now() - interval '7 days' order by created_at desc limit 20`, [e.id]),
-    db.rows(`select id, subject, grp, send_on, status, result, created_at from email_jobs where event_id = $1 order by (status = 'scheduled') desc, send_on desc limit 12`, [e.id]),
+    db.rows(`select id, subject, grp, send_on, status, result, created_at, coalesce(array_length(files, 1), 0)::int as file_n from email_jobs where event_id = $1 order by (status = 'scheduled') desc, send_on desc limit 12`, [e.id]),
   ]);
   const count = Object.fromEntries(counts);
   const picked = templates.find((t) => t.key === sp.template) || null;
@@ -103,6 +106,7 @@ export default async function EmailTab({ params, searchParams }) {
             <input id="subject" name="subject" defaultValue={picked?.subject || ''} required />
             <label htmlFor="body">Message</label>
             <textarea id="body" name="body" defaultValue={picked?.body || ''} style={{ minHeight: 260 }} required />
+            <EmailAttachments eventId={e.id} accept={ATTACH_ACCEPT} maxFiles={ATTACH_MAX_FILES} maxFileMb={ATTACH_MAX_FILE / 1048576} maxTotalMb={ATTACH_MAX_TOTAL / 1048576} chunkBytes={CHUNK_BYTES} />
             <label className="tog" style={{ marginTop: 12 }}><input type="checkbox" name="only_new" defaultChecked /><i /> If the message contains {'{{password}}'}, skip people who have already logged in</label>
             <details className="card flat" style={{ marginTop: 12 }}>
               <summary style={{ cursor: 'pointer' }}><b>Send it later instead</b> <span className="muted small">(optional)</span></summary>
@@ -135,7 +139,7 @@ export default async function EmailTab({ params, searchParams }) {
                   <tr key={j.id}>
                     <td className="small nowrap">{ymdOf(j.send_on)}</td>
                     <td className="small">{GROUP_LABEL[j.grp] || j.grp}</td>
-                    <td>{j.subject}{j.result ? <div className="muted small">{j.result}</div> : null}</td>
+                    <td>{j.subject}{j.file_n ? <div className="muted small">{j.file_n} attached file{j.file_n === 1 ? '' : 's'}</div> : null}{j.result ? <div className="muted small">{j.result}</div> : null}</td>
                     <td><Badge>{j.status}</Badge></td>
                     <td>{j.status === 'scheduled' ? <form action={cancelScheduledEmail}><input type="hidden" name="job_id" value={j.id} /><button className="small secondary" style={{ marginTop: 0 }}>Cancel</button></form> : null}</td>
                   </tr>

@@ -2,7 +2,9 @@ import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import { Stat } from '@/components/ui.js';
 import { AutoCheck } from '@/components/DocPicker.js';
-import { reviewDocument, setGuestChecked, uploadDocumentForGuest } from '@/app/actions/documents.js';
+import { reviewDocument, sendDocumentReminders, setGuestChecked, uploadDocumentForGuest } from '@/app/actions/documents.js';
+import DocRemindBar from '@/components/DocRemindBar.js';
+import { can } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { fmt } from '@/lib/format.js';
 import { DOC_SLOTS, isPhotoId, purgeExpiredDocuments } from '@/lib/docstore.js';
@@ -14,7 +16,9 @@ export const maxDuration = 60; // finding a face on an ID can take a while the f
 export default async function DocumentsTab({ params, searchParams }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const { event: e } = await loadAdminEvent(slug, 'document.review');
+  const { event: e, user } = await loadAdminEvent(slug, 'document.review');
+  // Emailing people needs the Email permission too; without it the tick boxes and Email buttons are not shown.
+  const canEmail = await can(user.id, 'email.send', e.id);
   await purgeExpiredDocuments();
   const missingOnly = sp.show === 'missing';
   const people = await db.rows(
@@ -49,14 +53,20 @@ export default async function DocumentsTab({ params, searchParams }) {
             <Link className="btn small secondary" href={`/admin/events/${e.slug}/email?template=bulk_documents_reminder&group=no_documents`}>Email the ones who have not</Link>
           </span>
         </div>
+        {canEmail ? (
+          <>
+            <form id="remind-form" action={sendDocumentReminders}><Hid eventId={e.id} tab="documents" /></form>
+            <DocRemindBar />
+          </>
+        ) : null}
         <table className="tbl-pad sticky-first wide-tbl doc-tbl">
-          <thead><tr><th>Guest / host</th>{DOC_SLOTS.map((sl) => <th key={sl.key}>Document {sl.n}<span className="muted small" style={{ display: 'block', fontWeight: 500 }}>{sl.title}</span></th>)}<th className="ctr">Pre-check-in done</th></tr></thead>
+          <thead><tr><th>Guest / host</th>{DOC_SLOTS.map((sl) => <th key={sl.key}>Document {sl.n}<span className="muted small" style={{ display: 'block', fontWeight: 500 }}>{sl.title}</span></th>)}<th className="ctr">Pre-check-in done</th>{canEmail ? <th className="ctr">Reminder</th> : null}</tr></thead>
           <tbody>
             {shown.map((p) => {
               const allChecked = p.docs.length > 0 && p.docs.every((d) => d.status === 'verified');
               return (
                 <tr key={p.guest_id}>
-                  <td className="doc-guest"><b>{p.full_name || p.email}</b>{p.side === 'host' ? <span className="muted small"> · host</span> : null}<div className="muted small">{p.email}</div>{p.phone ? <div className="muted small">{p.phone}</div> : null}</td>
+                  <td className="doc-guest">{canEmail && p.email ? <input type="checkbox" name="guest_id" value={p.guest_id} form="remind-form" data-missing={p.docs.length === 0 ? '1' : '0'} className="doc-pick" aria-label={`Select ${p.full_name || p.email}`} /> : null}<b>{p.full_name || p.email}</b>{p.side === 'host' ? <span className="muted small"> · host</span> : null}<div className="muted small">{p.email}</div>{p.phone ? <div className="muted small">{p.phone}</div> : null}</td>
                   {DOC_SLOTS.map((sl) => {
                     const d = p.docs.find((x) => x.type === sl.key);
                     const uf = `u-${sl.key}-${p.guest_id}`;
@@ -103,6 +113,16 @@ export default async function DocumentsTab({ params, searchParams }) {
                       </form>
                     ) : <span className="muted">–</span>}
                   </td>
+                  {canEmail ? (
+                    <td className="ctr">
+                      {p.email ? (
+                        <form action={sendDocumentReminders}>
+                          <Hid eventId={e.id} tab="documents" extra={{ guest_id: p.guest_id }} />
+                          <button className="small secondary" style={{ marginTop: 0 }} title={`Email ${p.full_name || p.email} a reminder to upload their ID documents`}>Email</button>
+                        </form>
+                      ) : <span className="muted small">No email</span>}
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

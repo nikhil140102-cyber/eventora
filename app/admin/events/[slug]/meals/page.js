@@ -20,7 +20,7 @@ export default async function MealsTab({ params, searchParams }) {
   const filtered = mealActive(f);
   const [meals, [tally], dayRows, people] = await Promise.all([
     mealItems(e, f),
-    db.rows('select count(*)::int as n, count(distinct day_no)::int as days, coalesce(sum(expected), 0)::int as plates from event_meals where event_id = $1', [e.id]),
+    db.rows('select count(*)::int as n, count(distinct day_no)::int as days from event_meals where event_id = $1', [e.id]),
     db.rows('select distinct day_no from event_meals where event_id = $1 order by day_no', [e.id]),
     eventPeople(e.id),
   ]);
@@ -37,7 +37,6 @@ export default async function MealsTab({ params, searchParams }) {
     );
   };
   const days = tally.days;
-  const total = tally.plates;
   const guests = await db.rows(`select full_name, diet, food_notes from guests where event_id = $1 order by lower(full_name)`, [e.id]);
   const veg = guests.filter((g) => g.diet === 'veg').length;
   const nonveg = guests.filter((g) => g.diet === 'nonveg').length;
@@ -50,7 +49,6 @@ export default async function MealsTab({ params, searchParams }) {
       <div className="grid stats">
         <Stat label="Meals planned" value={tally.n} />
         <Stat label="Days covered" value={days} />
-        <Stat label="Plates expected" value={total || '–'} note={total ? 'across all meals' : 'add expected numbers'} />
       </div>
       <div className="card">
         <h2>Guest food preferences</h2>
@@ -95,7 +93,7 @@ export default async function MealsTab({ params, searchParams }) {
           note="The file holds exactly the meals listed below, with the filters above. Meals with no date are left out when you pick dates. The Excel file also has a Food preferences sheet for the caterer: what each guest eats and any allergy."
         />
         <table className="tbl-pad fit-c sticky-first wide-tbl">
-          <thead><tr><th>Day</th><th>Meal</th><th>For</th><th>Date</th><th>Place</th><th>Menu</th><th>Dietary notes</th><th>Expected</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Day</th><th>Meal</th><th>For</th><th>Date</th><th>Place</th><th>Menu</th><th>Dietary notes</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {meals.map((m) => {
               const fid = `m-${m.id}`;
@@ -108,7 +106,6 @@ export default async function MealsTab({ params, searchParams }) {
                   <td><input form={fid} name="place" defaultValue={m.place} /></td>
                   <td style={{ minWidth: 240 }}><input form={fid} name="menu" defaultValue={m.menu} /></td>
                   <td><input form={fid} name="dietary" defaultValue={m.dietary} placeholder="Jain, vegan, nut allergy..." /></td>
-                  <td><input form={fid} name="expected" type="number" min="0" defaultValue={m.expected ?? ''} style={{ width: 90 }} /></td>
                   <td className="sticky-act"><div className="stack">
                     <form id={fid} action={M.updateMeal}><Hid eventId={e.id} tab="meals" id={m.id} /><RowEdit /></form>
                     <form action={M.deleteMeal}><Hid eventId={e.id} tab="meals" id={m.id} /><Act k="remove" /></form>
@@ -133,7 +130,6 @@ export default async function MealsTab({ params, searchParams }) {
           <div><label htmlFor="m_place">Place</label><input id="m_place" name="place" placeholder="Poolside lawn" /></div>
           <div className="span-2"><label htmlFor="m_menu">Menu</label><input id="m_menu" name="menu" placeholder="Welcome drink, live chaat counter, thali, dessert" /></div>
           <div><label htmlFor="m_diet">Dietary notes</label><input id="m_diet" name="dietary" /></div>
-          <div><label htmlFor="m_exp">Expected</label><input id="m_exp" name="expected" type="number" min="0" /></div>
         </div>
         <button>Add meal</button>
       </form>

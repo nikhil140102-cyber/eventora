@@ -295,7 +295,7 @@ css=''.join(requests.get(B+m).text for m in re.findall(r'href="(/_next/static/[^
 T('the time cell never wraps and the wide column exists', 'ev-at' in css and 'white-space:nowrap' in css.replace(' ','') and 'ev-time.wide' in css.replace(' ','') or 'ev-time.wide' in css, len(css))
 
 # ---------------------------------------------------------------- 12. the bell icon
-T('the top bar has a Notifications bell for a signed-in user', 'aria-label="Notifications"' in sa.get('/admin').text and 'class="bell-btn"' in sa.get('/admin').text)
+T('the top bar has a Notifications bell for a signed-in user (patch 39: with a count when reminders are new)', re.search(r'aria-label="Notifications(, \d+ new)?"',sa.get('/admin').text) is not None and 'class="bell-btn"' in sa.get('/admin').text)
 T('the bell is not on the public page', 'bell-btn' not in an.get(f'/e/{E}').text)
 
 # ---------------------------------------------------------------- 13. Photo wall link in the left panel, and registrations are always pending (needs the embedded database)

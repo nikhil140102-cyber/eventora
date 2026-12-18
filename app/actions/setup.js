@@ -292,9 +292,9 @@ export async function addTripEntries(formData) {
       const day = Math.min(60, Math.max(1, optNum(get('meals', 'day_no')) || 1));
       const meal = MEAL_TYPES.includes(get('meals', 'meal')) ? get('meals', 'meal') : 'Lunch';
       await t.query(
-        `insert into event_meals (event_id, day_no, meal, starts_at, place, menu, dietary, expected, position, guest_id)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(position),0)+1 from event_meals where event_id=$1),$9)`,
-        [e.id, day, meal, mealStart(fromInput, get('meals', 'starts_at')), get('meals', 'place').slice(0, 160), get('meals', 'menu').slice(0, 1000), get('meals', 'dietary').slice(0, 500), optNum(get('meals', 'expected')) ?? (u ? 1 : null), u ? u.guest_id : null]
+        `insert into event_meals (event_id, day_no, meal, starts_at, place, menu, dietary, position, guest_id)
+         values ($1,$2,$3,$4,$5,$6,$7,(select coalesce(max(position),0)+1 from event_meals where event_id=$1),$8)`,
+        [e.id, day, meal, mealStart(fromInput, get('meals', 'starts_at')), get('meals', 'place').slice(0, 160), get('meals', 'menu').slice(0, 1000), get('meals', 'dietary').slice(0, 500), u ? u.guest_id : null]
       );
     }
   });

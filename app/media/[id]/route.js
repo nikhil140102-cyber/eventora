@@ -43,6 +43,25 @@ export async function GET(req, { params }) {
   if (m.storage === 'disk') {
     return new Response(Readable.toWeb(fs.createReadStream(mediaPath(id), { start, end })), { status, headers });
   }
+  if (m.storage === 'chunks') {
+    // A video kept in pieces of chunk_bytes each: read only the pieces this range touches, one at a time.
+    const size1 = Number(m.chunk_bytes);
+    const first = Math.floor(start / size1); const last = Math.floor(end / size1);
+    let at = first;
+    const body = new ReadableStream({
+      async pull(controller) {
+        if (at > last) { controller.close(); return; }
+        const piece = await db.one('select data from media_chunks where media_id = $1 and idx = $2', [id, at]);
+        if (!piece) { controller.error(new Error('A piece of this video is missing.')); return; }
+        const buf = Buffer.from(piece.data);
+        const from = at === first ? start - first * size1 : 0;
+        const to = at === last ? end - last * size1 + 1 : buf.length;
+        controller.enqueue(new Uint8Array(buf.subarray(from, to)));
+        at++;
+      },
+    });
+    return new Response(body, { status, headers });
+  }
   const row = await db.one('select data from event_media where id = $1', [id]);
   return new Response(Buffer.from(row.data).subarray(start, end + 1), { status, headers });
 }

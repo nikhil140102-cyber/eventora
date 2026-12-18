@@ -1552,10 +1552,53 @@ html[data-theme="dark"] .hm-filters a.on { background: #fff; color: #14122b; bor
 button.bell-btn { width: 38px; height: 38px; margin: 0; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); box-shadow: none; transition: border-color .2s, box-shadow .2s; }
 button.bell-btn:hover { background: var(--surface); border-color: var(--gold); box-shadow: 0 0 0 4px rgba(99,102,241,.18); }
 .bell-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.top .bell-btn { margin-left: auto; } .top .bell-btn + .theme-toggle { margin-left: 0; }
+.top .bell-wrap { margin-left: auto; } .top .bell-wrap + .theme-toggle { margin-left: 0; }
 
 /* Guests and Hosts tables: the Travel, Hotel and Meals columns (read-only summaries of the Itinerary entries) */
 .guest-tbl td.trip-cell { min-width: 150px; vertical-align: top; font-size: .88rem; }
 .guest-tbl .trip-one { margin-bottom: 4px; }
 .guest-tbl .trip-cell .sub { display: block; color: var(--muted); font-size: .82rem; margin: 2px 0 0; }
 .guest-tbl .trip-cell a.xs { display: inline-block; margin-top: 2px; font-size: .78rem; }
+
+/* Due-date reminders: the bell with its count, the list under it and the pop-up */
+.bell-wrap { position: relative; display: inline-flex; }
+.bell-btn, button.bell-btn { position: relative; overflow: visible; }
+.bell-n { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--paper); pointer-events: none; }
+.bell-panel { position: absolute; right: 0; top: calc(100% + 10px); width: min(400px, 92vw); max-height: min(70vh, 520px); overflow: auto; background: var(--card); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 18px 44px -10px rgba(28,27,46,.35); z-index: 60; padding: 6px 0 8px; text-align: left; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px 8px; border-bottom: 1px solid var(--line); }
+.bell-head .linkbtn { font-size: .82rem; }
+.bell-empty { margin: 0; padding: 18px 16px; color: var(--muted); font-size: .9rem; }
+.rem-list { list-style: none; margin: 0; padding: 0; text-align: left; }
+.rem-row + .rem-row { border-top: 1px solid var(--line); }
+.rem-link { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; color: var(--ink); text-decoration: none; }
+a.rem-link:hover { background: var(--paper2); text-decoration: none; }
+.rem-row.seen .rem-main { opacity: .62; }
+.rem-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rem-main b { font-weight: 600; font-size: .92rem; overflow-wrap: anywhere; }
+.rem-main small { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.rem-chip { flex: none; margin-top: 2px; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+.rem-chip.d0 { background: var(--redbg); color: var(--red); }
+.rem-chip.d1 { background: var(--amberbg); color: var(--amber); }
+.rem-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #6366f1); margin-top: 8px; }
+.rem-pop { width: min(460px, 100%); }
+.rem-pop-ic { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 50%; background: var(--amberbg); color: var(--amber); display: grid; place-items: center; }
+.rem-pop-ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rem-pop .rem-list { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--paper); max-height: 280px; overflow-y: auto; }
+.rem-pop .rem-more { margin: -4px 0 12px; font-size: .85rem; }
+.rem-back { z-index: 220; }
+
+/* Email attachments */
+.attach-box { margin-top: 12px; }
+.attach-list { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.attach-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); }
+.attach-row + .attach-row { border-top: 1px solid var(--line); }
+.attach-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.attach-name b { font-weight: 600; overflow-wrap: anywhere; } .attach-name small { color: var(--muted); }
+.attach-state { color: var(--muted); } .attach-row.done .attach-state { color: var(--green); } .attach-row.error .attach-state { color: var(--red); }
+.attach-note { margin: 6px 0 0; color: var(--amber); }
+
+/* Documents tab: tick people and send the reminder */
+.remind-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--paper2); }
+.remind-all { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin: 0; cursor: pointer; }
+.remind-bar input[type=checkbox], .doc-pick { width: 16px; height: 16px; margin: 0; accent-color: var(--accent, #6366f1); }
+.doc-guest .doc-pick { margin: 0 8px 0 0; vertical-align: -2px; }

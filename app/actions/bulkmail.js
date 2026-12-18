@@ -10,6 +10,7 @@ import { TEMP_PASSWORD_HOURS } from '@/lib/passwords.js';
 import { drainQueue, drainText, getMail, mailBudget, render, requeueFailed, sendEmail } from '@/lib/mail.js';
 import { baseVars, GROUP_LABEL, hasPassword, queueBulk, resolveRecipients, scheduleDay, skippedText, ymdOf } from '@/lib/bulksend.js';
 import { loadPlanData, planFieldsIn, planFor, SAMPLE_PLAN } from '@/lib/guestplan.js';
+import { checkAttachments } from '@/lib/attachments.js';
 
 // Every export here is callable from the browser, so each one checks its own permission.
 
@@ -34,6 +35,11 @@ export async function sendBulkEmail(formData) {
   const mode = ['test', 'schedule'].includes(str(formData, 'mode')) ? str(formData, 'mode') : 'send';
   const needsPassword = hasPassword(subject + body);
   if (needsPassword && !(await can(actor.id, 'registration.resend_login', e.id))) fail('You do not have permission to send logins.');
+  // Files attached with the "Attach files" box (they were uploaded already; the form only carries their ids).
+  const attached = await checkAttachments(e.id, formData.getAll('attachment_id'));
+  if (attached.error) fail(attached.error);
+  const files = attached.files.map((f) => f.id);
+  const fileBit = files.length ? ` with ${files.length} attached file${files.length === 1 ? '' : 's'}` : '';
 
   if (mode === 'test') {
     const vars = { ...baseVars(e), name: actor.full_name || 'there', email: actor.email, company: 'Sample Co', status: 'confirmed', password: 'Sample1234', expires: fmt(new Date(Date.now() + TEMP_PASSWORD_HOURS * 3600 * 1000)) };
@@ -46,11 +52,11 @@ export async function sendBulkEmail(formData) {
         else { vars[f] = SAMPLE_PLAN[f]; sampled = true; }
       }
     }
-    const id = await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id });
+    const id = await sendEmail({ to: actor.email, subject: `[TEST] ${render(subject, vars)}`, body: render(body, vars), templateKey: 'bulk_test', eventId: e.id, files });
     const row = await db.one('select status, error from email_log where id = $1', [id]);
     const sampleBit = sampled ? ' You have no plan of your own on this event for some fields, so the test shows a sample plan.' : '';
-    if (!(await getMail()).on) redirect(url(here, { ...keep, notice: `Test saved for ${actor.email}. Nothing was sent because no mail service is set up yet (see Admin > Emails). On localhost, open /dev/mailbox to read it.${sampleBit}` }));
-    if (row?.status === 'sent') redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}. Your own password was not changed. Check that inbox (and spam).${sampleBit}` }));
+    if (!(await getMail()).on) redirect(url(here, { ...keep, notice: `Test saved for ${actor.email}${fileBit}. Nothing was sent because no mail service is set up yet (see Admin > Emails). On localhost, open /dev/mailbox to read it.${sampleBit}` }));
+    if (row?.status === 'sent') redirect(url(here, { ...keep, notice: `Test sent to ${actor.email}${fileBit}. Your own password was not changed. Check that inbox (and spam).${sampleBit}` }));
     if (row?.status === 'failed') redirect(url(here, { ...keep, error: `The test email failed: ${row.error || 'unknown error'}` }));
     redirect(url(here, { ...keep, notice: 'The test is waiting in the queue. Press Send waiting emails to send it now.' }));
   }
@@ -65,28 +71,28 @@ export async function sendBulkEmail(formData) {
     const check = await resolveRecipients(e, group, extra); // so a mistake shows now, not on the day
     if (check.error) fail(check.error);
     await db.query(
-      `insert into email_jobs (event_id, created_by, subject, body, grp, extra, only_new, send_on) values ($1,$2,$3,$4,$5,$6,$7,$8::date)`,
-      [e.id, actor.id, subject, body, group, extra, onlyNew, when.day]
+      `insert into email_jobs (event_id, created_by, subject, body, grp, extra, only_new, send_on, files) values ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::uuid[])`,
+      [e.id, actor.id, subject, body, group, extra, onlyNew, when.day, files.length ? files : null]
     );
     await audit(db, actor.id, 'email.scheduled', 'event', e.id, { group, send_on: when.day });
-    redirect(url(here, { notice: `Scheduled for ${when.day}. On that day it goes to ${GROUP_LABEL[group] || 'the people you chose'}, each with their own details and itinerary as they are then. You can cancel it in the list below until then.${(await getMail()).on ? '' : ' No mail service is set up yet, so it waits until one is.'}` }));
+    redirect(url(here, { notice: `Scheduled for ${when.day}${fileBit}. On that day it goes to ${GROUP_LABEL[group] || 'the people you chose'}, each with their own details and itinerary as they are then. You can cancel it in the list below until then.${(await getMail()).on ? '' : ' No mail service is set up yet, so it waits until one is.'}` }));
   }
 
   // Send now: put one email per person in the queue, then send as many as the time allows.
   const startedAt = Date.now();
-  const res = await queueBulk({ event: e, subject, body, group, extra, onlyNew, allowPassword: true, startedAt });
+  const res = await queueBulk({ event: e, subject, body, group, extra, onlyNew, files, allowPassword: true, startedAt });
   if (res.error) fail(res.error);
   const skippedBit = res.skippedN ? ` Skipped ${res.skippedN}: ${skippedText(res.skipped)}.` : '';
   const notStartedBit = res.notStarted ? ` ${res.notStarted} ${res.notStarted === 1 ? 'person was' : 'people were'} not reached in time and nothing was changed for them. Send again with the skip option ticked.` : '';
   if (!(await getMail()).on) {
     await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, sent: 0, saved: res.queued, skipped: res.skippedN, logins: res.logins });
-    redirect(url(here, { notice: `Saved ${res.queued} email${res.queued === 1 ? '' : 's'}. Nothing was sent because no mail service is set up yet (see Admin > Emails).${skippedBit}${notStartedBit}` }));
+    redirect(url(here, { notice: `Saved ${res.queued} email${res.queued === 1 ? '' : 's'}${fileBit}. Nothing was sent because no mail service is set up yet (see Admin > Emails).${skippedBit}${notStartedBit}` }));
   }
   const drain = await drainQueue({ eventId: e.id, deadline: startedAt + mailBudget() });
   await audit(db, actor.id, 'email.bulk_sent', 'event', e.id, { group, queued: res.queued, sent: drain.sent, failed: drain.failed, waiting: drain.left, skipped: res.skippedN, logins: res.logins });
   const failedBit = drain.failed ? ` ${drain.failed} failed (see Waiting and failed below).` : '';
   const leftBit = drain.left ? ` ${drain.left} still waiting${drain.stopped === 'quota' ? ': the mail service has reached its sending limit for now, so they go out by themselves later' : drain.stopped === 'service' ? ': the mail service is not answering, try again in a few minutes' : ': there was no time left in this request, press Send waiting emails to continue'}.` : '';
-  redirect(url(here, { notice: `Sent ${drain.sent} email${drain.sent === 1 ? '' : 's'}.${failedBit}${leftBit}${skippedBit}${notStartedBit}` }));
+  redirect(url(here, { notice: `Sent ${drain.sent} email${drain.sent === 1 ? '' : 's'}${fileBit}.${failedBit}${leftBit}${skippedBit}${notStartedBit}` }));
 }
 
 // Sends this event's emails that are still waiting (the time ran out, or the mail service was busy).

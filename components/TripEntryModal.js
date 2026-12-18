@@ -88,7 +88,6 @@ export default function TripEntryModal({ action, eventId, tab = 'travel', view, 
                         <div className="modal-field"><label htmlFor={id('place')}>Place</label><input id={id('place')} name={n('place')} placeholder="Poolside lawn" /></div>
                         <div className="modal-field wide"><label htmlFor={id('menu')}>Menu</label><input id={id('menu')} name={n('menu')} placeholder="Welcome drink, live chaat counter, thali, dessert" /></div>
                         <div className="modal-field"><label htmlFor={id('diet')}>Dietary notes</label><input id={id('diet')} name={n('dietary')} placeholder="Jain, vegan, nut allergy..." /></div>
-                        <div className="modal-field"><label htmlFor={id('exp')}>Expected</label><input id={id('exp')} name={n('expected')} type="number" min="0" /></div>
                       </div>
                     </fieldset>
                   );
