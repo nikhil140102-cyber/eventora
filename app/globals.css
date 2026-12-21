@@ -250,7 +250,10 @@ details.import textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Cons
 
 /* ---------- Cards, stats ---------- */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; margin-bottom: 18px; }
-.card.flat { margin-bottom: 0; }
+/* "flat" takes the space below a card away, but only where the box around it (a grid or a row) already keeps its own gap.
+   A flat card standing alone on the page keeps the normal gap, so it never touches the card that follows it. */
+.card.flat { margin-bottom: 18px; }
+.grid > .card.flat, .row > .card.flat, .grid.pair > .card.flat, .stack > .card.flat { margin-bottom: 0; }
 .card.hover { transition: border-color .15s; } .card.hover:hover { border-color: var(--ink); }
 .card.tight { padding: 0; overflow: hidden; }
 .card .sub { color: var(--muted); font-size: .85rem; margin: -.4rem 0 .9rem; }
@@ -1671,6 +1674,47 @@ html.fb-nav .page, html.fb-nav main.wrap, html.fb-nav main.pub { opacity: .55; t
 .modal-back { animation: fb-backdrop .15s ease both; }
 .modal { animation: rise .2s ease both; }
 .bulk-body:not([hidden]) { animation: rise .18s ease both; }
+
+/* Requests: guests and clients ask the team for a cab, a hotel or anything else; the team answers */
+.rq { display: grid; gap: 22px; }
+.rq h2 { margin: 0 0 .25rem; font-size: 1.1rem; }
+.rq-intro { margin: 0 0 .8rem; color: var(--muted); }
+.rq-form { display: grid; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
+.rq-form label { display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
+.rq-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.rq-wrap { margin: 22px 0; }
+.rq-opt { font-weight: 400; color: var(--muted); }
+.rq-actions button { margin-top: .3rem; }
+.rq-list { display: grid; gap: 10px; align-content: start; }
+.rq-empty { color: var(--muted); margin: 0; }
+.rq-item { border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--r); background: var(--card); padding: 12px 14px; }
+.rq-item.pending { border-left-color: var(--amber); }
+.rq-item.approved { border-left-color: var(--green); }
+.rq-item.declined { border-left-color: var(--red); }
+.rq-item.cancelled { border-left-color: var(--line2); opacity: .75; }
+.rq-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rq-top .rq-st { margin-left: auto; }
+.rq-who { color: var(--muted); font-size: .9rem; }
+.rq-src { background: var(--accent2); color: var(--accent-d); border-radius: 99px; padding: 0 8px; font-size: .75rem; font-weight: 600; }
+.rq-st { border-radius: 99px; padding: 1px 10px; font-size: .78rem; font-weight: 700; }
+.rq-st.pending { background: var(--amberbg); color: var(--amber); }
+.rq-st.approved { background: var(--greenbg); color: var(--green); }
+.rq-st.declined { background: var(--redbg); color: var(--red); }
+.rq-st.cancelled { background: var(--paper2); color: var(--muted); }
+.rq-d { margin: .45rem 0 .2rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-meta { color: var(--muted); font-size: .82rem; }
+.rq-reply { margin-top: .55rem; padding: 8px 10px; border-radius: 8px; background: var(--paper2); font-size: .92rem; overflow-wrap: anywhere; }
+.rq-cancel button { margin-top: .6rem; }
+.rq-decide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: .6rem; }
+.rq-decide input { flex: 1 1 260px; width: auto; }
+.rq-decide button { margin-top: 0; }
+.rq-admin { display: grid; gap: 10px; }
+.rq-filter { margin-left: auto; display: inline-flex; gap: 6px; }
+.rq-filter a { padding: 3px 12px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); font-size: .85rem; font-weight: 600; }
+.rq-filter a.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.rq-filter a:hover { text-decoration: none; }
+.tab-n { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 6px; border-radius: 99px; background: var(--spark); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+@media (max-width: 640px) { .rq-row { grid-template-columns: 1fr; } }
 
 /* people who ask for less motion keep only the spinner and the bar, slowed down */
 @media (prefers-reduced-motion: reduce) {

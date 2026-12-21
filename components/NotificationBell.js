@@ -64,6 +64,7 @@ export default function NotificationBell({ items, markSeen }) {
   const soon = unseen.filter((i) => i.kind === 'd1');
   const popItems = [...last, ...soon];
   const onlyTasks = popItems.every((i) => i.type === 'task');
+  const hasRequest = popItems.some((i) => i.type === 'request'); // an answer to a request is news, not a reminder for a day
   const plural = (n, one, many) => (n === 1 ? one : many);
 
   return (
@@ -91,10 +92,12 @@ export default function NotificationBell({ items, markSeen }) {
             <div className="rem-pop-ic" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.8 6 1.8 6H4.2S6 14.1 6 9.5z" /><path d="M10 19a2.1 2.1 0 0 0 4 0" /></svg>
             </div>
-            <h3 id="rem-t">{onlyTasks
+            <h3 id="rem-t">{hasRequest
+              ? `${popItems.length} new ${plural(popItems.length, 'notification', 'notifications')}`
+              : onlyTasks
               ? (last.length ? `${last.length} task${last.length === 1 ? ' is' : 's are'} due today` : `${soon.length} task${soon.length === 1 ? ' is' : 's are'} due tomorrow`)
               : (last.length ? `${last.length} ${plural(last.length, 'reminder', 'reminders')} for today` : `${soon.length} ${plural(soon.length, 'reminder', 'reminders')} for tomorrow`)}</h3>
-            <p>{last.length && soon.length ? `${soon.length} more ${soon.length === 1 ? 'is' : 'are'} coming tomorrow.` : onlyTasks ? 'Open the plan to finish or reschedule.' : 'Open one to see the details.'}</p>
+            <p>{hasRequest ? 'Open one to see the details.' : last.length && soon.length ? `${soon.length} more ${soon.length === 1 ? 'is' : 'are'} coming tomorrow.` : onlyTasks ? 'Open the plan to finish or reschedule.' : 'Open one to see the details.'}</p>
             <ul className="rem-list">{popItems.slice(0, POP_MAX).map((i) => row(i, true))}</ul>
             {popItems.length > POP_MAX ? <p className="rem-more">and {popItems.length - POP_MAX} more in the bell</p> : null}
             <div className="confirm-btns">

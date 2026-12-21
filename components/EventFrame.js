@@ -7,6 +7,7 @@ import { can } from '@/lib/permissions.js';
 import { db } from '@/lib/db.js';
 import { fmt, whereText } from '@/lib/format.js';
 import { FEATURES, eventFeatures } from '@/lib/features.js';
+import { pendingCount } from '@/lib/requests.js';
 
 // [path, label, module that must be on for the tab to show (or null), permission needed to see it (or null)]
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   ['stalls', 'Stalls', 'stalls', 'itinerary.manage'],
   ['documents', 'Documents', 'documents', 'document.review'],
   ['contacts', 'Contacts', 'support', 'contact.manage'],
+  ['requests', 'Requests', null, 'request.manage'],
   ['polls', 'Polls', 'polls', null],
   ['feedback', 'Feedback', 'feedback', null],
   ['email', 'Email', null, 'email.send'],
@@ -70,6 +72,8 @@ export default async function EventFrame({ event, tab = '', sp = {}, children })
   const perms = [...new Set([...TABS.map((t) => t[3]), 'travel.manage'].filter(Boolean))];
   const shown = new Set((await Promise.all(perms.map(async (p) => ((me && (await can(me.id, p, event.id))) ? p : null)))).filter(Boolean));
   const base = `/admin/events/${event.slug}`;
+  // Requests from guests and clients that nobody has answered yet: shown as a small number on the Requests tab.
+  const waiting = shown.has('request.manage') ? await pendingCount(event.id) : 0;
   // A module that is switched off for this event has no tab; opening its address sends you to Setup to turn it back on.
   const gate = TABS.find(([k]) => k === tab);
   if (gate && gate[2] && !anyOn(features, gate[2])) {
@@ -97,7 +101,7 @@ export default async function EventFrame({ event, tab = '', sp = {}, children })
       </PageHead>
       <nav className="tabs">
         {TABS.filter(([, , f, perm]) => (!f || anyOn(features, f)) && (!perm || shown.has(perm))).map(([key, label]) => (
-          <Link key={key} href={key === 'itinerary' ? `${base}/${landing}` : key ? `${base}/${key}` : base} className={`tab${key === tab || (key === 'itinerary' && inItinerary) ? ' act' : ''}`}>{label}</Link>
+          <Link key={key} href={key === 'itinerary' ? `${base}/${landing}` : key ? `${base}/${key}` : base} className={`tab${key === tab || (key === 'itinerary' && inItinerary) ? ' act' : ''}`}>{label}{key === 'requests' && waiting > 0 ? <span className="tab-n" title="Waiting for an answer">{waiting}</span> : null}</Link>
         ))}
       </nav>
       {inItinerary && menu.length > 1 ? (

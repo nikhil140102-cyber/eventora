@@ -5,7 +5,7 @@ import Ico from './Ico.js';
 import { Alert } from '@/components/ui.js';
 import { telHref } from '@/lib/portal.js';
 
-const ICON = { overview: 'home', pass: 'qr', trip: 'car', itinerary: 'cal', agenda: 'list', meals: 'fork', documents: 'file', contacts: 'phone', guests: 'users', polls: 'poll' };
+const ICON = { overview: 'home', pass: 'qr', trip: 'car', itinerary: 'cal', agenda: 'list', meals: 'fork', documents: 'file', contacts: 'phone', requests: 'chat', guests: 'users', polls: 'poll' };
 const hrefOf = (slug, key) => (key === 'overview' ? `/portal/${slug}` : `/portal/${slug}/${key}`);
 
 // The guest's left menu: the event card and the tabs, grouped. Lives inside the sidebar of Dash.

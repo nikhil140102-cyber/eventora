@@ -6,6 +6,7 @@ import ItineraryBoard from './ItineraryBoard.js';
 import GuestFilter from './GuestFilter.js';
 import { CabCard, CallButtons, ContactCard, FlightCard, HelpCard, HotelCard, PassCard, TimelineItem, iconOf, Hero } from './parts.js';
 import LiveResults from '@/components/LiveResults.js';
+import RequestBox from '@/components/RequestBox.js';
 import { Badge } from '@/components/ui.js';
 import { castVote, saveFoodPrefs, submitFeedback } from '@/app/actions/attendee.js';
 import { deleteMyDocument, uploadDocument } from '@/app/actions/documents.js';
@@ -373,6 +374,15 @@ export function ContactsTab({ d }) {
   );
 }
 
+// ---- Requests ----
+export function RequestsTab({ d }) {
+  return (
+    <div className="pt-narrow pt-wide">
+      <RequestBox eventId={d.event.event_id} source="guest" list={d.requests} tz={d.tz} intro="Need a cab, a hotel room, a flight change or anything else? Tell us what you need and the team will reply here." />
+    </div>
+  );
+}
+
 // ---- Guest list ----
 export function GuestsTab({ d }) {
   return (
@@ -446,6 +456,7 @@ export const TAB_TITLES = {
   meals: ['Meals', 'Breakfast, lunch, dinner and more, with the menu and place.'],
   documents: ['ID documents', 'Upload once so the hotel can check you in before you arrive.'],
   contacts: ['Contacts', 'The people to call, all in one place. One tap to call or message.'],
+  requests: ['Requests', 'Ask the team for a cab, a hotel or anything else. The answer shows here and in your notifications.'],
   guests: ['Guest list', 'Who else is attending.'],
   polls: ['Polls and feedback', 'Have your say during and after the event.'],
 };

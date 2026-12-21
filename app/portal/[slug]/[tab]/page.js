@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import PortalFrame from '@/components/portal/Frame.js';
-import { AgendaTab, ContactsTab, DocumentsTab, GuestsTab, ItineraryTab, MealsTab, PassTab, PollsTab, TAB_TITLES, TripTab, itineraryAction } from '@/components/portal/views.js';
+import { AgendaTab, ContactsTab, DocumentsTab, GuestsTab, ItineraryTab, MealsTab, PassTab, PollsTab, RequestsTab, TAB_TITLES, TripTab, itineraryAction } from '@/components/portal/views.js';
 import { TAB_DEFS, loadPortal } from '@/lib/portal.js';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +22,7 @@ export default async function PortalTab({ params, searchParams }) {
     meals: <MealsTab d={d} />,
     documents: <DocumentsTab d={d} />,
     contacts: <ContactsTab d={d} />,
+    requests: <RequestsTab d={d} />,
     guests: <GuestsTab d={d} />,
     polls: <PollsTab d={d} />,
   }[tab];
