@@ -8,6 +8,7 @@ import '@fontsource/inter/latin-700.css';
 import './globals.css';
 import ConfirmGuard from '@/components/ConfirmGuard.js';
 import CardFold from '@/components/CardFold.js';
+import Feedback from '@/components/Feedback.js';
 
 export const metadata = { title: 'Eventora', description: 'Beautifully run events: guests, itineraries, meals, stalls and event-day check-in' };
 export const viewport = { themeColor: '#5b5ff0' };
@@ -21,7 +22,7 @@ export default function RootLayout({ children }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>{children}<ConfirmGuard /><CardFold /></body>
+      <body>{children}<ConfirmGuard /><CardFold /><Feedback /></body>
     </html>
   );
 }

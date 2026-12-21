@@ -1633,3 +1633,47 @@ a.rem-link:hover { background: var(--paper2); text-decoration: none; }
 tr.ro input.bulk-pick { pointer-events: auto; opacity: 1; cursor: pointer; }
 th.bulk-col, td.bulk-col { width: 34px; padding-right: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* ---- Busy feedback (patch 42): the app shows it is working. Driven by components/Feedback.js ---- */
+#fb-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 9999; pointer-events: none; opacity: 0; transition: opacity .25s ease; overflow: hidden; }
+html.fb-busy #fb-bar { opacity: 1; transition-delay: .15s; }
+#fb-bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 38%; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, var(--accent), var(--spark, #f26b3a)); box-shadow: 0 0 10px rgba(99, 102, 241, .55); animation: fb-sweep 1.15s ease-in-out infinite; }
+@keyframes fb-sweep { 0% { transform: translateX(-110%); } 55% { transform: translateX(150%); } 100% { transform: translateX(290%); } }
+@keyframes fb-spin { to { transform: rotate(360deg); } }
+@keyframes fb-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fb-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes fb-backdrop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fb-away { to { opacity: 0; max-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; border-width: 0; transform: translateY(-6px); visibility: hidden; } }
+
+/* a button that was pressed: it cannot be pressed again, shows a spinner after a moment, then a tick */
+button[data-busy], .btn[data-busy] { pointer-events: none; cursor: progress; }
+button[data-busy-show], button[data-done] { color: transparent !important; text-shadow: none; }
+button[data-busy-show] > *, button[data-done] > * { opacity: 0; }
+button[data-busy-show]::before, button[data-done]::before { content: ''; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid var(--fb-c, #fff); border-right-color: transparent; animation: fb-spin .65s linear infinite, fb-show .18s ease both; box-sizing: border-box; pointer-events: none; }
+button.small[data-busy-show]::before, button.ib[data-busy-show]::before, button.tick[data-busy-show]::before { width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+button[data-done]::before { content: '\2713'; border: 0; width: auto; height: auto; margin: 0; transform: translate(-50%, -50%); left: 50%; top: 50%; font-size: 1.05em; font-weight: 700; line-height: 1; color: var(--fb-done, #fff); animation: fb-pop .3s ease both; }
+button.secondary[data-done]::before, button.danger[data-done]::before, button.linkbtn[data-done]::before { color: var(--green, #2f9d62); }
+button.secondary[data-busy-show]::before, button.danger[data-busy-show]::before, button.linkbtn[data-busy-show]::before { border-color: var(--accent); border-right-color: transparent; }
+
+a[data-pending] { animation: pulse 1s ease-in-out infinite; }
+/* a link was pressed: the page dims a little until the next page arrives */
+html.fb-nav, html.fb-nav a, html.fb-nav button { cursor: progress; }
+.page, main.wrap, main.pub { transition: opacity .15s ease; }
+html.fb-nav .page, html.fb-nav main.wrap, html.fb-nav main.pub { opacity: .55; transition: opacity .3s ease .15s; }
+
+/* notices: they stay in view while you scroll, and the green ones fade away by themselves */
+.alert { position: sticky; top: 12px; z-index: 30; }
+.page .alert { top: 74px; }
+.alert.ok { max-height: 300px; animation: rise .25s ease both, fb-away .5s ease 9s forwards; overflow: hidden; }
+.alert.ok::before { content: '\2713'; display: inline-block; margin-right: .5rem; font-weight: 700; animation: fb-pop .35s ease .1s both; }
+
+/* pop-ups and the bulk bar ease in instead of appearing */
+.modal-back { animation: fb-backdrop .15s ease both; }
+.modal { animation: rise .2s ease both; }
+.bulk-body:not([hidden]) { animation: rise .18s ease both; }
+
+/* people who ask for less motion keep only the spinner and the bar, slowed down */
+@media (prefers-reduced-motion: reduce) {
+  button[data-busy-show]::before { animation: fb-spin 1.3s linear infinite !important; }
+  #fb-bar i { animation: fb-sweep 2.2s ease-in-out infinite !important; }
+}
