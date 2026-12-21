@@ -44,7 +44,7 @@ T('tab order: Plan, Checklist, ... Itinerary, Guest travel, Hotel & flights, Cab
 f=ad.find('/admin/events',['title','starts_at'])
 r=send(ad,'/admin/events',f,{'title':'Mod Test','starts_at':'2027-10-10T10:00','ends_at':'2027-10-10T18:00','kind':'evening','format':'offline','venue':'Hall','_keep':1,'modules_sent':'1',**{'f_'+k:'on' for k in ['landing','itinerary','guest_list','budget','plan','checklist','support','feedback','budget']}}); M='/admin/events/mod-test'
 T('event created', M+'/setup' in loc(r), loc(r))
-pt=ad.get(M+'/plan').text
+pt=re.sub(r'<script.*?</script>','',ad.get(M+'/plan').text,flags=re.S)  # the bell lists other events' tasks inside page scripts
 T('tasks of switched-off modules are hidden', 'Compare hotel and flight options' not in pt and 'Get cab quotes' not in pt and 'Agree the budget' in pt)
 T('hidden count is shown', re.search(r'\d+ tasks are hidden because their modules are switched off',pt) is not None)
 tot=lambda t: re.search(r'<b>\d+</b> of (\d+) tasks done',t).group(1)
@@ -53,7 +53,7 @@ ov=ad.get('/admin/events').text
 T('events list agrees', re.search(r'<b[^>]*>0/14</b>',ov) is not None or '0/14' in ov)
 sfm=[x for x in ad.forms(M+'/setup') if any(k.startswith('f_') for k in x[1])][0]
 r=send(ad,M+'/setup',sfm,{'f_flight':'on','f_hotel':'on','f_cab':'on'}); T('modules switched on', 'notice' in loc(r), loc(r))
-pt=ad.get(M+'/plan').text
+pt=re.sub(r'<script.*?</script>','',ad.get(M+'/plan').text,flags=re.S)  # the bell lists other events' tasks inside page scripts
 T('their tasks appear', 'Compare hotel and flight options' in pt and 'Get cab quotes' in pt and tot(pt)=='15', tot(pt))
 itp=ad.get(M+'/itinerary').text.replace('<!-- -->','')
 T('Hotel and Cab pages appear in the Itinerary menu', '>Flight &amp; hotel options<' not in itp and '>Cab list &amp; quotes<' not in itp and '>Cab<' in itp and '>Stay &amp; hotel<' in itp)

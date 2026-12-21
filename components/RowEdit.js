@@ -55,10 +55,13 @@ export default function RowEdit({ row = 'tr' }) {
       const text = orig.getAttribute('data-label') || ((idx >= 0 && heads[idx] ? heads[idx] : hint) + (several && idx >= 0 && heads[idx] && hint ? ` (${hint})` : ''));
       const copy = orig.cloneNode(true);
       copy.disabled = false; copy.id = `re-${Date.now()}-${n++}`;
+      if (orig.hasAttribute('data-modal-only')) { copy.style.display = ''; copy.removeAttribute('data-modal-only'); copy.removeAttribute('data-heading'); } // a field kept out of the table and offered only here
       if (copy.type === 'checkbox' || copy.type === 'radio') copy.checked = orig.checked;
       else if (copy.tagName === 'SELECT') copy.selectedIndex = orig.selectedIndex;
       else copy.value = orig.value;
-      const wrap = document.createElement('div'); wrap.className = `modal-field${copy.tagName === 'TEXTAREA' || /details|notes|address|description/i.test(`${text} ${orig.name}`) ? ' wide' : ''}`;
+      const heading = orig.getAttribute('data-heading');
+      if (heading && !box.querySelector(`[data-sub="${heading.slice(0, 20)}"]`)) { const sub = document.createElement('div'); sub.className = 'modal-field wide'; sub.setAttribute('data-sub', heading.slice(0, 20)); sub.innerHTML = '<b></b>'; sub.firstChild.textContent = heading; box.appendChild(sub); } // a heading above a group of fields that exist only in this window
+      const wrap = document.createElement('div'); wrap.className = `modal-field${copy.tagName === 'TEXTAREA' || orig.hasAttribute('data-wide') || /details|notes|address|description/i.test(`${text} ${orig.name}`) ? ' wide' : ''}`;
       const lab = document.createElement('label'); lab.htmlFor = copy.id; lab.textContent = copy.type === 'checkbox' && orig.getAttribute('aria-label') ? orig.getAttribute('aria-label') : text;
       if (copy.type === 'checkbox') { wrap.className += ' tick'; wrap.appendChild(copy); wrap.appendChild(lab); } else { wrap.appendChild(lab); wrap.appendChild(copy); }
       box.appendChild(wrap);

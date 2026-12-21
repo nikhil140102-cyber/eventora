@@ -1562,6 +1562,20 @@ button.bell-btn:hover { background: var(--surface); border-color: var(--gold); b
 .guest-tbl .trip-cell .sub { display: block; color: var(--muted); font-size: .82rem; margin: 2px 0 0; }
 .guest-tbl .trip-cell a.xs { display: inline-block; margin-top: 2px; font-size: .78rem; }
 
+/* Guests and Hosts tables: Travel, Hotel and Meals are a tick each (the details are in the Itinerary) */
+.guest-tbl td.tk-cell { min-width: 0; white-space: nowrap; vertical-align: middle; }
+.tk-stack { display: flex; flex-direction: column; gap: 6px; }
+.tk-row { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-size: .86rem; }
+a.tk-row:hover .tk { box-shadow: 0 0 0 3px rgba(99,102,241,.22); }
+.tk-lab { min-width: 40px; color: var(--muted); }
+.tk { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line2); display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 15px; font-weight: 700; line-height: 1; }
+.tk svg { width: 14px; height: 14px; fill: none; stroke: currentColor; }
+.tk.ok { background: var(--greenbg); border-color: var(--green); color: var(--green); }
+.tk.warn { background: var(--amberbg); border-color: var(--amber); color: var(--amber); }
+.tk.bad { background: var(--redbg); border-color: var(--red); color: var(--red); }
+.tk-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 18px; font-size: .8rem; color: var(--muted); border-bottom: 1px solid var(--line); }
+.tk-legend .tk-row { font-size: .8rem; gap: 6px; } .tk-legend .tk { width: 16px; height: 16px; border-radius: 5px; font-size: 12px; } .tk-legend .tk svg { width: 11px; height: 11px; }
+
 /* Due-date reminders: the bell with its count, the list under it and the pop-up */
 .bell-wrap { position: relative; display: inline-flex; }
 .bell-btn, button.bell-btn { position: relative; overflow: visible; }

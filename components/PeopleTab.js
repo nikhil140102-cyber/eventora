@@ -5,7 +5,8 @@ import Act from '@/components/Act.js';
 import RowEdit from '@/components/RowEdit.js';
 import BulkBar from '@/components/BulkBar.js';
 import FilterBar from '@/components/FilterBar.js';
-import { BOOKING_STATUS, STATUS_LABEL } from '@/lib/bookstatus.js';
+import { BOOKING_STATUS, STATUS_LABEL, statusLabel } from '@/lib/bookstatus.js';
+import { Check } from '@/components/icons.js';
 import ImportBox from '@/components/ImportBox.js';
 import * as A from '@/app/actions/admin.js';
 import { can } from '@/lib/permissions.js';
@@ -49,16 +50,26 @@ function LoginCell({ g, u, fid, manage, canReg, canPw }) {
 
 // The Travel and Hotel columns: what the team (or the client's board) has entered for this person in the Itinerary, read live so the two never disagree.
 // Without the travel permission only the status shows; with it the route or hotel and a link to the entries.
-function TripCell({ list, kind, canSee, href }) {
-  if (!list.length) return <td className="trip-cell"><span className="muted small">Not added</span></td>;
-  const text = (b) => (kind === 'flight' ? [b.from_place || b.to_place ? `${b.from_place || '–'} to ${b.to_place || '–'}` : '', b.provider].filter(Boolean).join(' · ') : [b.provider, b.occupancy].filter(Boolean).join(' · '));
-  return (
-    <td className="trip-cell">
-      {list.slice(0, 2).map((b) => (<div key={b.id} className="trip-one"><Badge>{b.status}</Badge>{canSee && text(b) ? <span className="sub">{text(b)}</span> : null}</div>))}
-      {list.length > 2 ? <div className="muted xs">+{list.length - 2} more</div> : null}
-      {canSee ? <Link className="xs" href={href}>Open</Link> : null}
-    </td>
+// The Travel, Hotel and Meals columns are only a tick: the details of each entry live in the Itinerary (the tick opens it for this person).
+// ok = everything booked, warn = something still to arrange (or changed or delayed), bad = only cancelled entries, '' = nothing added.
+function tripState(list) {
+  if (!list.length) return '';
+  const live = list.filter((b) => b.status !== 'cancelled');
+  if (!live.length) return 'bad';
+  return live.every((b) => b.status === 'booked') ? 'ok' : 'warn';
+}
+const statusText = (list) => list.map((b) => statusLabel(b.status)).join(', ');
+
+function Tick({ label, state, title, href }) {
+  const word = state === 'bad' ? 'cancelled' : state === 'warn' ? 'not finished' : state ? 'yes' : 'none';
+  const inner = (
+    <>
+      {label ? <span className="tk-lab">{label}</span> : null}
+      <span className={`tk ${state || 'off'}`} aria-hidden="true">{state === 'bad' ? '\u00d7' : state ? <Check /> : null}</span>
+      <span className="sr-only">{label ? `${label}: ` : ''}{word}</span>
+    </>
   );
+  return href && state ? <Link className="tk-row" href={href} title={title}>{inner}</Link> : <span className="tk-row" title={title}>{inner}</span>;
 }
 
 // Shared by the Guests tab (side="guest") and the Hosts tab (side="host"): same table, same actions, filtered by type.
@@ -112,6 +123,9 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
   const qF = one(sp.q).toLowerCase().slice(0, 80);
   const hasFlight = (g) => tripsOf(g, 'flight').length > 0;
   const hasCab = (g) => !!g.needs_cab || tripsOf(g, 'cab').length > 0;
+  // The Cab tick: from the cab entries in the Itinerary; a person marked as needing a cab with no entry yet gets an amber tick (still to arrange).
+  const cabState = (g) => { const l = tripsOf(g, 'cab'); return l.length ? tripState(l) : g.needs_cab ? 'warn' : ''; };
+  const cabTitle = (g) => { const l = tripsOf(g, 'cab'); return l.length ? `Cab: ${statusText(l)}` : g.needs_cab ? 'Needs a cab, none added in the Itinerary yet' : 'No cab'; };
   const filtered = !!(flightF || modeF || qF);
   const shown = guests.filter((g) => {
     if (flightF === 'has' && !hasFlight(g)) return false;
@@ -172,8 +186,9 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
               <select name="side" defaultValue=""><option value="">No change</option><option value="guest">Guest</option><option value="host">Host</option></select></label>
           </BulkBar>
         ) : null}
+        <div className="tk-legend" aria-label="What the ticks mean"><span>Travel, Hotel and Meals come from the Itinerary. Press a tick to open it.</span><span className="tk-row"><span className="tk ok"><Check /></span> all booked</span><span className="tk-row"><span className="tk warn"><Check /></span> still to arrange</span><span className="tk-row"><span className="tk bad">{'\u00d7'}</span> cancelled</span></div>
         <div className="scroll-x"><table className={`tbl-pad guest-tbl sticky-first wide-tbl${extra.length ? ' has-extra' : ''}`}>
-          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Cab</th><th>Travel</th><th>Hotel</th><th>Meals</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Designation</th><th>Invited by</th><th>Travel</th><th>Hotel</th><th>Meals</th>{mealsOn ? <><th>Food</th><th>Allergies or notes</th></> : null}{extra.map((f) => <th key={f.field_key}>{f.label}</th>)}<th>Status</th><th>Password</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {shown.map((g) => {
               const fid = `g-${g.id}`;
@@ -185,16 +200,21 @@ export default async function PeopleTab({ params, searchParams, side = 'guest' }
                   <td><input form={fid} name="company" defaultValue={g.company} disabled={!manage} /></td>
                   <td><input form={fid} name="designation" defaultValue={g.designation} disabled={!manage} /></td>
                   <td><input form={fid} name="invited_by" defaultValue={g.invited_by} disabled={!manage} /></td>
-                  <td><input form={fid} name="needs_cab" type="checkbox" defaultChecked={g.needs_cab} disabled={!manage} aria-label="Needs a cab" /></td>
-                  <TripCell list={tripsOf(g, 'flight')} kind="flight" canSee={canTravel} href={`/admin/events/${e.slug}/travel?view=flight&q=${nameQ(g)}`} />
-                  <TripCell list={tripsOf(g, 'hotel')} kind="hotel" canSee={canTravel} href={`/admin/events/${e.slug}/travel?view=hotel&q=${nameQ(g)}`} />
-                  <td className="trip-cell">
+                  <td className="tk-cell">
+                    <div className="tk-stack">
+                      <Tick label="Flight" state={tripState(tripsOf(g, 'flight'))} title={tripsOf(g, 'flight').length ? `Flight: ${statusText(tripsOf(g, 'flight'))}` : 'No flight in the Itinerary'} href={canTravel ? `/admin/events/${e.slug}/travel?view=flight&q=${nameQ(g)}` : ''} />
+                      <Tick label="Cab" state={cabState(g)} title={cabTitle(g)} href={canTravel ? `/admin/events/${e.slug}/travel?view=cab&q=${nameQ(g)}` : ''} />
+                    </div>
+                    {manage ? <input form={fid} name="needs_cab" type="checkbox" defaultChecked={g.needs_cab} data-modal-only="1" data-label="Needs a cab" style={{ display: 'none' }} /> : null}
+                  </td>
+                  <td className="tk-cell"><Tick state={tripState(tripsOf(g, 'hotel'))} title={tripsOf(g, 'hotel').length ? `Hotel: ${statusText(tripsOf(g, 'hotel'))}` : 'No hotel stay in the Itinerary'} href={canTravel ? `/admin/events/${e.slug}/travel?view=hotel&q=${nameQ(g)}` : ''} /><span className="sr-only"> Hotel</span></td>
+                  <td className="tk-cell">
                     {(() => {
                       const mine = mealsFor.get(g.id) || 0;
                       const total = (mealsFor.get(null) || 0) + mine;
-                      if (!total) return <span className="muted small">Not added</span>;
-                      return <><span className="small">{total} {total === 1 ? 'meal' : 'meals'}</span>{mine ? <span className="sub">{mine} just for {isHost ? 'this host' : 'this guest'}</span> : null}{canMeals ? <Link className="xs" href={`/admin/events/${e.slug}/meals?q=${nameQ(g)}`}>Open</Link> : null}</>;
+                      return <Tick state={total ? 'ok' : ''} title={total ? `${total} ${total === 1 ? 'meal' : 'meals'}${mine ? `, ${mine} just for ${isHost ? 'this host' : 'this guest'}` : ''}` : 'No meals in the Itinerary'} href={canMeals ? `/admin/events/${e.slug}/meals?q=${nameQ(g)}` : ''} />;
                     })()}
+                    <span className="sr-only"> Meals</span>
                   </td>
                   {mealsOn ? (
                     <>

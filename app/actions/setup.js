@@ -155,12 +155,46 @@ export async function addGroup(formData) {
 
 export async function renameGroup(formData) {
   const e = await eventById(str(formData, 'event_id'));
-  await guard('contact.manage', e.id);
+  const actor = await guard('contact.manage', e.id);
   const id = str(formData, 'id');
   const name = str(formData, 'name');
   if (!isUuid(id) || !name) redirect(bk(e, formData, 'contacts', { error: 'A group needs a name.' }));
-  await db.query('update event_groups set name=$3 where id=$1 and event_id=$2', [id, e.id, name]);
-  redirect(bk(e, formData, 'contacts', { notice: 'Group saved.' }));
+  const found = await db.one('select id from event_groups where id=$1 and event_id=$2', [id, e.id]);
+  if (!found) redirect(bk(e, formData, 'contacts', { error: 'That group was not found.' }));
+  // The Edit window also sends the contact person(s) of the group: the ticked contacts now look after this group, and a contact
+  // that looked after it and is no longer ticked goes back to Everyone. A contact looks after one group (or everyone).
+  const withContacts = str(formData, 'contacts_sent') === '1';
+  const ids = bulkIds(formData, 'contact_ids');
+  await db.tx(async (t) => {
+    await t.query('update event_groups set name=$3 where id=$1 and event_id=$2', [id, e.id, name]);
+    if (withContacts) {
+      await t.query(`update event_contacts set group_id = null where event_id = $1 and group_id = $2 and not (id = any($3::uuid[]))`, [e.id, id, ids]);
+      if (ids.length) await t.query(`update event_contacts set group_id = $2 where event_id = $1 and id = any($3::uuid[]) and not is_escalation`, [e.id, id, ids]);
+      await audit(t, actor.id, 'groups.contacts_set', 'event', e.id, { group: name, contacts: ids.length });
+    }
+  });
+  redirect(bk(e, formData, 'contacts', { notice: withContacts ? `Group saved. ${ids.length ? `${plural(ids.length, 'contact')} now looks after ${name}.`.replace('contacts now looks', 'contacts now look') : `No contact person is set for ${name}, so guests see the general contacts.`}` : 'Group saved.' }));
+}
+
+// The Guests in groups panel: the ticked guests (confirmed or attended) all move to the chosen group, or to no group.
+export async function moveGuestsToGroup(formData) {
+  const e = await eventById(str(formData, 'event_id'));
+  const actor = await guard('contact.manage', e.id);
+  const keep = str(formData, 'grp') ? { grp: str(formData, 'grp') } : {};
+  const ids = bulkIds(formData);
+  if (!ids.length) redirect(bk(e, formData, 'contacts', { ...keep, error: 'Tick at least one guest first.' }));
+  const raw = str(formData, 'group_id');
+  if (!raw) redirect(bk(e, formData, 'contacts', { ...keep, error: 'Choose the group to move them to, or No group.' }));
+  let gid = null;
+  let label = 'no group';
+  if (raw !== '__none') {
+    const g = isUuid(raw) ? await db.one('select id, name from event_groups where id = $1 and event_id = $2', [raw, e.id]) : null;
+    if (!g) redirect(bk(e, formData, 'contacts', { ...keep, error: 'That group was not found.' }));
+    gid = g.id; label = g.name;
+  }
+  const n = await bulkSet('registrations', e.id, ids, [['group_id', gid]], { where: `status in ('confirmed','attended')` });
+  await audit(db, actor.id, 'groups.guests_moved', 'event', e.id, { guests: n, group: label });
+  redirect(bk(e, formData, 'contacts', { ...keep, notice: `${plural(n, 'guest')} moved to ${label}.` }));
 }
 
 export async function deleteGroup(formData) {

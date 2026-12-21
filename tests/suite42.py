@@ -147,24 +147,24 @@ r=fpost(sa,D+'/travel?view=flight',mt,{'kinds':'meals','guest_id':'all','meals__
 # ---- Guests and Hosts columns
 gp=page(D+'/guests')
 hdr=re.search(r'<thead>.*?</thead>',gp,re.S).group(0)
-T('Guests table has Travel, Hotel and Meals after Cab', re.search(r'<th>Cab</th><th>Travel</th><th>Hotel</th><th>Meals</th>',hdr) is not None, re.findall(r'<th[^>]*>[^<]*',hdr))
+T('Guests table has Travel, Hotel and Meals and no Cab column', '<th>Travel</th><th>Hotel</th><th>Meals</th>' in hdr and '<th>Cab</th>' not in hdr, re.findall(r'<th[^>]*>[^<]*',hdr))
 def rowof(html_,name):
     for m in re.finditer(r'<tr>(.*?)</tr>',html_,re.S):
         if f'value="{name}"' in m.group(1): return m.group(1)
     return ''
 ra=rowof(gp,'Asha Flyer'); rb=rowof(gp,'Bela Nowhere')
-T('Asha: travel shows Not booked and the route', 'Not booked' in ra and 'Delhi to Pune' in ra and 'IndiGo' in ra, txt(ra)[:300])
-T('Asha: hotel shows the booking and occupancy', 'Grand Palace' in ra and 'Double' in ra, txt(ra)[:300])
-T('Asha: meals counts the everyone meals and her own', re.search(r'3 meals',txt(ra)) is not None and 'just for this guest' in txt(ra), txt(ra)[:400])
-T('Bela with nothing entered says Not added three times', txt(rb).count('Not added')>=2 and 'Delhi' not in rb and 'Grand Palace' not in rb, txt(rb)[:300])
+T('Asha: the Flight tick is amber and says Not booked (no route in the table)', 'title="Flight: Not booked"' in ra and 'tk warn' in ra and 'Delhi to Pune' not in ra and 'IndiGo' not in ra, re.findall(r'title="[^"]*"',ra))
+T('Asha: the Hotel tick has her stay status and no hotel details', 'title="Hotel: ' in ra and 'Grand Palace' not in ra and 'Double' not in ra, re.findall(r'title="[^"]*"',ra))
+T('Asha: the Meals tick counts the everyone meals and her own', 'title="3 meals, 1 just for this guest"' in ra or re.search(r'title="3 meals, \d just for this guest"',ra) is not None, re.findall(r'title="[^"]*"',ra))
+T('Bela with no flight or hotel has empty ticks and the everyone meals', 'No flight in the Itinerary' in rb and 'No hotel stay in the Itinerary' in rb and re.search(r'title="\d+ meals?"',rb) is not None and 'tk warn' not in rb and 'tk bad' not in rb, re.findall(r'title="[^"]*"',rb))
 T('links open the entries filtered to the person', f'{D}/travel?view=flight&amp;q=Asha%20Flyer' in ra or f'{D}/travel?view=flight&q=Asha%20Flyer' in ra, re.findall(r'href="[^"]*"',ra)[:4])
 hp=page(D+'/hosts'); hh=re.search(r'<thead>.*?</thead>',hp,re.S).group(0)
 rh=rowof(hp,'Hari Host')
 T('Hosts table has the three columns too', '<th>Travel</th><th>Hotel</th><th>Meals</th>' in hh, re.findall(r'<th[^>]*>[^<]*',hh))
-T('the host row has the host flight and hotel', 'Air India' in rh and 'Jaipur to Delhi' in rh and 'Palace Inn' in rh, txt(rh)[:300])
-T('a host meal count says host', 'meals' in txt(rh) and 'Asha' not in rh, txt(rh)[:300])
+T('the host row has a green flight tick (booked) and a hotel tick', 'title="Flight: Booked"' in rh and 'tk ok' in rh and 'title="Hotel: ' in rh, re.findall(r'title="[^"]*"',rh))
+T('a host meal tick says host', ('just for this host' in rh or re.search(r'title="\d+ meals?"',rh) is not None) and 'Asha' not in rh, re.findall(r'title="[^"]*"',rh))
 T('guests are not shown in the hosts table', 'Asha Flyer' not in hp)
-T('hosts and guests do not mix flights', 'Air India' not in ra and 'IndiGo' not in rh)
+T('hosts and guests do not mix flights', ra.count('title="Flight: ')==1 and rh.count('title="Flight: ')==1 and 'Flight: Not booked' not in rh)
 
 # someone without travel rights sees only the status
 em=C(); em.login('reception@eventora.test')

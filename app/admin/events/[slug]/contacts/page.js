@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import EventFrame, { Hid, loadAdminEvent } from '@/components/EventFrame.js';
 import Act from '@/components/Act.js';
 import RowEdit from '@/components/RowEdit.js';
@@ -15,10 +16,21 @@ export default async function ContactsTab({ params, searchParams }) {
   const [contacts, groups] = await Promise.all([
     db.rows('select * from event_contacts where event_id = $1 order by position', [e.id]),
     db.rows(
-      `select g.*, (select count(*)::int from registrations r where r.group_id = g.id) as guests from event_groups g where g.event_id = $1 order by g.position, g.created_at`,
+      `select g.*, (select count(*)::int from registrations r where r.group_id = g.id and r.status in ('confirmed','attended')) as guests from event_groups g where g.event_id = $1 order by g.position, g.created_at`,
       [e.id]
     ),
   ]);
+  // Confirmed or attended guests with their group, for the Guests in groups panel.
+  const members = await db.rows(
+    `select r.id, r.group_id, u.full_name, u.email, u.company from registrations r join users u on u.id = r.user_id
+      where r.event_id = $1 and r.status in ('confirmed','attended') order by lower(u.full_name), r.created_at`,
+    [e.id]
+  );
+  const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const one = (v) => String(Array.isArray(v) ? v[0] : v || '');
+  const grp = one(sp.grp) === 'none' || groupName.has(one(sp.grp)) ? one(sp.grp) : '';
+  const shownMembers = members.filter((m) => (grp === 'none' ? !m.group_id : grp ? m.group_id === grp : true));
+  const contactsOf = (gid) => contacts.filter((c) => c.group_id === gid && !c.is_escalation);
   const ungrouped = (await db.one(`select count(*)::int as n from registrations where event_id = $1 and group_id is null and status in ('confirmed','attended')`, [e.id])).n;
   const groupSelect = (name, id, value) => (
     <select form={id} name={name} defaultValue={value || ''}><option value="">Everyone</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
@@ -91,15 +103,25 @@ export default async function ContactsTab({ params, searchParams }) {
       </form>
 
       <div className="card tight">
-        <div className="toolbar"><b>Guest groups</b><span className="muted small">For a bigger event, split guests into groups and give each group its own contact. For example a team of four looks after about 25 guests each.</span></div>
+        <div className="toolbar"><b>Guest groups</b><span className="muted small">For a bigger event, split guests into groups and choose the contact person for each group (press Edit on a group). A contact looks after one group, or everyone. Then decide which guests are in which group in the next card.</span></div>
         <table className="tbl-pad fit-c sticky-first wide-tbl">
-          <thead><tr><th>Group</th><th>Guests</th><th className="sticky-act">Actions</th></tr></thead>
+          <thead><tr><th>Group</th><th>Contact person for queries</th><th>Guests</th><th className="sticky-act">Actions</th></tr></thead>
           <tbody>
             {groups.map((g) => {
               const fid = `g-${g.id}`;
               return (
                 <tr key={g.id}>
                   <td><input form={fid} name="name" defaultValue={g.name} style={{ fontWeight: 600 }} /></td>
+                  <td style={{ minWidth: 200 }}>
+                    {contactsOf(g.id).length
+                      ? contactsOf(g.id).map((c) => <div key={c.id}><b>{c.name}</b>{c.category || c.role_title ? <span className="muted small"> {[c.category, c.role_title].filter(Boolean).join(' · ')}</span> : null}</div>)
+                      : <span className="muted small">None set, guests see the general contacts</span>}
+                    <input form={fid} type="hidden" name="contacts_sent" value="1" />
+                    {contacts.filter((c) => !c.is_escalation).map((c) => (
+                      <input key={c.id} form={fid} type="checkbox" name="contact_ids" value={c.id} defaultChecked={c.group_id === g.id} data-modal-only="1" data-wide="1" data-heading="Contact person for queries from this group (a contact looks after one group, or everyone)"
+                        aria-label={`Contact person: ${c.name}${c.role_title ? ` (${c.role_title})` : ''}${c.group_id && c.group_id !== g.id ? `, now with ${groupName.get(c.group_id) || 'another group'}` : !c.group_id ? ', now for everyone' : ''}`} style={{ display: 'none' }} />
+                    ))}
+                  </td>
                   <td>{g.guests}</td>
                   <td className="sticky-act"><div className="stack">
                     <form id={fid} action={S.renameGroup}><Hid eventId={e.id} tab="contacts" id={g.id} /><RowEdit /></form>
@@ -121,8 +143,40 @@ export default async function ContactsTab({ params, searchParams }) {
             <form action={S.autoAssignGroups}><Hid eventId={e.id} tab="contacts" /><button className="secondary small">Split confirmed guests evenly across the groups</button></form>
           ) : null}
         </div>
-        {groups.length > 0 ? <p className="muted small" style={{ padding: '0 16px 12px' }}>{ungrouped} confirmed {ungrouped === 1 ? 'guest has' : 'guests have'} no group yet. You can also set a guest&apos;s group on the Registrations tab.</p> : null}
+        {groups.length > 0 ? <p className="muted small" style={{ padding: '0 16px 12px' }}>{ungrouped} confirmed {ungrouped === 1 ? 'guest has' : 'guests have'} no group yet. Put them in a group in the Guests in groups card below.</p> : null}
       </div>
+
+      {groups.length > 0 ? (
+        <div className="card tight">
+          <div className="toolbar"><b>Guests in groups</b><span className="muted small">Choose which group each guest is in. Tick guests, pick a group and press the button. Each guest then sees the contact person of their group.</span></div>
+          <nav className="subtabs" aria-label="Show guests of a group" style={{ padding: '6px 16px 14px' }}>
+            <Link href={`/admin/events/${e.slug}/contacts`} className={`subtab${!grp ? ' act' : ''}`}>All ({members.length})</Link>
+            {groups.map((g) => <Link key={g.id} href={`/admin/events/${e.slug}/contacts?grp=${g.id}`} className={`subtab${grp === g.id ? ' act' : ''}`}>{g.name} ({members.filter((m) => m.group_id === g.id).length})</Link>)}
+            <Link href={`/admin/events/${e.slug}/contacts?grp=none`} className={`subtab${grp === 'none' ? ' act' : ''}`}>No group ({ungrouped})</Link>
+          </nav>
+          {members.length ? (
+            <BulkBar formId="bulk-members" action={S.moveGuestsToGroup} noun="guest" title="Move to a group">
+              <Hid eventId={e.id} tab="contacts" />
+              <input type="hidden" name="grp" value={grp} />
+              <label>Move to
+                <select name="group_id" defaultValue=""><option value="">Choose a group</option><option value="__none">No group</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+            </BulkBar>
+          ) : null}
+          <div className="scroll-x"><table className="tbl-pad fit-c">
+            <thead><tr><th>Guest</th><th>Company</th><th>Group</th></tr></thead>
+            <tbody>
+              {shownMembers.map((m) => (
+                <tr key={m.id}>
+                  <td><input type="checkbox" name="ids" value={m.id} form="bulk-members" className="bulk-pick" aria-label={`Select ${m.full_name}`} style={{ marginRight: 8, verticalAlign: 'middle' }} /><b>{m.full_name}</b><div className="muted small" style={{ marginLeft: 24 }}>{m.email}</div></td>
+                  <td>{m.company || <span className="muted small">no company</span>}</td>
+                  <td>{m.group_id ? groupName.get(m.group_id) : <span className="muted small">No group</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+          {members.length === 0 ? <div className="empty">No confirmed guests yet.</div> : shownMembers.length === 0 ? <div className="empty">No guests in this view.</div> : null}
+        </div>
+      ) : null}
     </EventFrame>
   );
 }

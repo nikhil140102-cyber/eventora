@@ -104,6 +104,19 @@ for n in ['Asha Air','Bina Booking','Charu Cab']:
 r=row(GP,'Esha Empty'); T('an unticked guest did not change', r['company']=='Gamma' and r['designation']=='' and r['status']=='invited', r)
 T('the other fields of a ticked guest are kept', row(GP,'Asha Air')['email']=='asha@x.test' and row(GP,'Asha Air')['invited_by']=='', row(GP,'Asha Air'))
 T('Cab: needs a cab', '2 people updated' in bulk(GP,[GID['Asha Air'],GID['Esha Empty']],needs_cab='yes') and row(GP,'Esha Empty').get('needs_cab')=='on', '')
+def trow(html_,name):
+    for m in re.finditer(r'<tr>(.*?)</tr>',html_,re.S):
+        if f'value="{name}"' in m.group(1): return m.group(1)
+    return ''
+er=trow(page(ad,GP),'Esha Empty')
+T('Cab tick: needs a cab but none in the Itinerary is an amber tick', 'title="Needs a cab, none added in the Itinerary yet"' in er and 'tk warn' in er, re.findall(r'title="[^"]*"',er))
+T('the needs-a-cab box stays in the row for the Edit window, out of sight', 'name="needs_cab"' in er and 'data-modal-only' in er and 'checked' in er, '')
+ar=trow(page(ad,GP),'Asha Air')
+T('Flight tick: Asha has a flight entry', 'title="Flight: ' in ar, re.findall(r'title="[^"]*"',ar))
+hd=re.search(r'<thead>.*?</thead>',page(ad,GP),re.S).group(0)
+T('there is no Cab column any more', '<th>Cab</th>' not in hd and '<th>Travel</th><th>Hotel</th><th>Meals</th>' in hd, re.findall(r'<th[^>]*>[^<]*',hd))
+T('a legend explains the ticks', 'What the ticks mean' in page(ad,GP) and 'still to arrange' in page(ad,GP), '')
+T('the Edit window script offers the hidden Cab box', 'data-modal-only' in open(os.path.join(os.path.abspath('..'),'components','RowEdit.js')).read(), '')
 T('Cab: no cab', '1 person updated' in bulk(GP,[GID['Esha Empty']],needs_cab='no') and 'needs_cab' not in row(GP,'Esha Empty'), '')
 T('Food: veg (Meals is on)', 'name="diet"' in bulk_form(GP)[2] and '1 person updated' in bulk(GP,[GID['Bina Booking']],diet='veg') and row(GP,'Bina Booking')['diet']=='veg', '')
 T('Food: not told', '1 person updated' in bulk(GP,[GID['Bina Booking']],diet='clear') and row(GP,'Bina Booking')['diet']=='', '')
